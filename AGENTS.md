@@ -68,6 +68,19 @@ hand-built records and no database.
 - **A `.gpr.py` file is executed with a prepared environment** that has
   a gettext function as `_` and **no `__file__`**. Do not call
   `get_addon_translator(__file__)` there.
+- **A `.gpr.py` must use the `register` Gramps provides, not one it
+  imports.** Gramps executes the file in an environment where
+  `register` is a recorder, and when the addon manager inspects a
+  downloaded archive it is that recorder it is looking for. An addon
+  that does `from gramps.gen.plug._pluginreg import register` shadows
+  it: the addon looks as if it registered nothing, and the addon
+  manager quietly declines to install it. The official addons use the
+  bare `register(IMPORT, ...)` for this reason.
+- **A zip offered to the addon manager has to list its directories.**
+  Gramps' extractor creates each directory it finds in the archive with
+  `os.mkdir`, which creates no parents. An archive without directory
+  entries leaves it writing files into directories that were never
+  made, and the install is skipped.
 - **`user.callback(percentage, text=...)` raises `TypeError`** under
   the GTK GUI, because the progress callback it is wired to takes one
   argument. Use the `user.progress()` context manager instead — it

@@ -29,6 +29,40 @@ checks that the addon matches the Gramps it finds:
 Start Gramps, then **File → Import → RootsMagic 11**, and pick your
 `.rmtree` file.
 
+### From the addon manager
+
+The addon is also published as an **addon server**, so Gramps can
+install it itself. In Gramps, open **Tools → Plugin Manager**, go to
+the **Addons** tab, and add this project:
+
+```
+https://tmills80.github.io/rm11_import
+```
+
+Name it whatever you like and tick it to enable it, then press
+**Refresh**. The addon appears in the list with an **Install** button.
+Restart Gramps afterwards and the importer is under
+**File → Import → RootsMagic 11**.
+
+An addon server is three things: a JSON listing of the addons it
+offers, a directory of downloads, and a base URL that reaches both.
+They live in `docs/`, which GitHub Pages serves:
+
+| Path | What it is |
+|---|---|
+| `docs/listings/addons-en.json` | The listing Gramps reads. |
+| `docs/download/Rm11Import.addon.zip` | The addon, as Gramps unpacks it. |
+
+`scripts/make_addon_package.py` builds the package and writes the
+listing, both from the `.gpr.py`, so the version in the listing cannot
+drift away from the version the addon declares — a version that
+disagrees makes Gramps offer an update that installs the same thing.
+Run it after changing the addon:
+
+```powershell
+python scripts/make_addon_package.py
+```
+
 ### Gramps versions
 
 Gramps refuses to load an addon whose `gramps_target_version` does not
