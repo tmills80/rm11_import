@@ -1,0 +1,120 @@
+# Agent guidelines for rm11_import
+
+This is a Gramps import addon that reads a RootsMagic 11 tree
+(`.rmtree`) and writes it into the Gramps family tree the user has
+open. The rules below are the ones that matter when changing it.
+
+## The shape of the code
+
+The package is split in two, and the split is the point:
+
+- `rmimport/reader.py` and `rmimport/records.py` know about SQLite and
+  nothing about Gramps. They read a RootsMagic file into frozen
+  dataclasses.
+- `rmimport/builders.py` and the `gramps*.py` modules know about Gramps
+  and nothing about SQLite. They turn those dataclasses into Gramps
+  objects.
+- `rmimport/importer.py` is the only place that touches a database.
+
+**Never import `gramps.gen.lib` from `reader.py` or `records.py`, and
+never import `sqlite3` from `builders.py`.** The split is what lets
+each half be tested on its own — the reader half against a synthetic
+RootsMagic file with no Gramps installed, the builder half with
+hand-built records and no database.
+
+## Rules the code follows
+
+- **Nothing is dropped silently.** Anything RootsMagic holds that
+  Gramps cannot hold is *counted* and reported in the import report,
+  not quietly discarded. If you add a mapping, add the corresponding
+  count to `reader._count_orphans` if it can lose something.
+- **Nothing is invented.** Where RootsMagic has no value, Gramps gets
+  nothing — an empty field, not a guess. A RootsMagic fact type of the
+  researcher's own becomes a Gramps *custom* event type carrying their
+  wording; it does not become a near-miss built-in type.
+- **The RootsMagic identity is kept.** Every imported object carries
+  the RootsMagic id it came from, as a `_UID` attribute (a person's
+  RootsMagic UUID) or a `_RMID` attribute (everything else). This is
+  what lets a researcher trace an imported object back.
+- **Handles are minted, not derived.** Handles come from
+  `gramps.gen.utils.id.create_id()`. A handle derived from the
+  RootsMagic id would collide the second time the same tree was
+  imported into one Gramps tree, and a colliding handle aborts the
+  write with an opaque database error.
+
+## Things that are easy to get wrong
+
+- **RootsMagic's `PersonTable.Sex` is 0 = male, 1 = female,
+  2 = unknown.** Gramps' `Person.FEMALE` is 0 and `Person.MALE` is 1 —
+  the orders are not the same, so the mapping is written out in
+  `mapping.SEX_MAP` rather than passed through.
+- **RootsMagic's `MasterID` means two different things.** On a place
+  row (`PlaceType` 0 or 1) it is the canonical record for the name; on
+  a place *detail* row (`PlaceType` 2) it is the parent place. Read
+  `PlaceType` first.
+- **RootsMagic's coordinates are fixed point**, scaled by ten million.
+  `Latitude` 51,507,400 is 51.5074 degrees north.
+- **`EventTable.OwnerType` is not the global link-table enum.** For
+  events it is 0 = person, 1 = family, 2 = source. For the
+  `*LinkTable`s it is 0 = person, 1 = family, 2 = event, 3 = source,
+  4 = citation.
+- **RootsMagic's citation link table uses two owner types outside the
+  enum** — 7 and 19 — for a citation attached at the person level.
+  `rmread.linktables.walk_citation_links` folds them into the person
+  bucket. Use that walker rather than writing your own query.
+- **Gramps' `GrampsType.set()` matches on the *translated* string.**
+  `EventType.set("Birth")` becomes a custom type in a Gramps running
+  in another language. Use `set_from_xml_str()` for English names.
+- **A `.gpr.py` file is executed with a prepared environment** that has
+  a gettext function as `_` and **no `__file__`**. Do not call
+  `get_addon_translator(__file__)` there.
+- **`user.callback(percentage, text=...)` raises `TypeError`** under
+  the GTK GUI, because the progress callback it is wired to takes one
+  argument. Use the `user.progress()` context manager instead — it
+  works in both the GUI and the command line.
+
+## Testing
+
+- **Never open a real `.rmtree` file in the test suite.** The tests
+  build a synthetic one with `tests/fixture.py`, which is the same rule
+  `rmread` keeps. Real RootsMagic files hold living people's records.
+  `scripts/smoke_test.py` is the exception, and only in the sense that
+  it is an operator tool: it takes a path on the command line, runs
+  locally, and puts nothing from the file into the repository.
+- Tests use `unittest`, in files named `test_*.py`, under `tests/`.
+- Run them with:
+
+  ```powershell
+  python -m unittest discover -s tests -t . -p "test_*.py"
+  ```
+
+- A new mapping needs a test on both sides: a builder test that
+  checks the Gramps object, and an end-to-end test that checks it
+  landed in a real tree.
+- **Every reference must resolve.** An end-to-end test checks that no
+  object points at a handle that is not in the tree. A note is the easy
+  one to get wrong: a Gramps note added without a handle is quietly
+  given a new one by the database, so the note lands in the tree while
+  everything that was meant to point at it points at nothing.
+- `tests/_gi_stub/` stands in for PyGObject on machines that have none.
+  It is only put on the path when the real `gi` cannot be imported.
+
+## House style
+
+- GPL-2.0-or-later header on every new `.py` file.
+- Imports grouped under comment banners: standard Python, Gramps
+  modules, then this package.
+- `from __future__ import annotations` at the top of every module.
+- Docstrings say *why*, not *what*. A comment that restates the code
+  is noise; a comment that records a decision, an evidence source or a
+  trap is worth keeping.
+- Black formatting.
+
+## Before you commit
+
+- The full test suite passes.
+- `install.ps1` still installs the addon, and the addon still appears
+  in Gramps' import menu.
+- Anything the change makes worse for a researcher — a field that stops
+  being imported, a note that loses its styling — is mentioned in the
+  README's "Known limits" section.

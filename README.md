@@ -1,0 +1,197 @@
+# Rm11Import — a RootsMagic 11 import addon for Gramps
+
+Import a RootsMagic 11 tree straight into the Gramps family tree you
+have open.
+
+RootsMagic exports to GEDCOM and nothing else, and the GEDCOM
+round-trip throws away the things a researcher actually works with: the
+precise fact types, the full citation detail, the multimedia links and
+the place structure. This addon reads the RootsMagic database itself
+and puts the records into Gramps as Gramps objects — people, families,
+events, places, sources, citations, notes, media and repositories, all
+of them, wired to each other.
+
+## Installing
+
+```powershell
+.\install.ps1
+```
+
+The script copies the addon into the Gramps user plugin directory and
+checks that the addon matches the Gramps it finds:
+
+| Platform | Where the addon goes |
+|---|---|
+| Windows | `%APPDATA%\gramps\gramps60\plugins\Rm11Import\` |
+| Linux | `~/.local/share/gramps/gramps60/plugins/Rm11Import/` |
+| macOS | `~/Library/Application Support/gramps/gramps60/plugins/Rm11Import/` |
+
+Start Gramps, then **File → Import → RootsMagic 11**, and pick your
+`.rmtree` file.
+
+### Gramps versions
+
+Gramps refuses to load an addon whose `gramps_target_version` does not
+match its own version *exactly*, so this addon is built for one
+version at a time. It currently targets **Gramps 6.0**.
+
+The code itself works on Gramps 6.1 as well — the APIs it uses are the
+same in both. To build it for 6.1, change one line in
+`Rm11Import.gpr.py`:
+
+```python
+gramps_target_version="6.1",
+```
+
+and change the `gramps60` in the table above to `gramps61`.
+
+## Using it
+
+Choose **File → Import → RootsMagic 11** and select a `.rmtree` file.
+The import runs in one transaction: if anything goes wrong, the tree is
+left exactly as it was.
+
+When it finishes, Gramps shows an **Import Statistics** dialog with
+the number of each kind of object that came across, and a list of
+anything that did not — citations with no owner, media with no file
+path, and so on. Nothing is dropped silently.
+
+### What ends up where
+
+| RootsMagic | Gramps | Notes |
+|---|---|---|
+| `PersonTable` | Person | Sex 0/1/2 → male/female/unknown. The RootsMagic UUID is kept as a `_UID` attribute. |
+| `NameTable` | Name | Birth name → primary name; married, alias, immigrant and maiden names become alternate names. |
+| `EventTable` | Event | The RootsMagic fact type becomes a Gramps event type; a fact type of your own becomes a Gramps *custom* event type carrying your wording. |
+| `FamilyTable`, `ChildTable` | Family | A family with two parents is "Married"; one parent is "Unknown". |
+| `PlaceTable` | Place | A place that duplicates its master record is collapsed onto the master. A place *detail* (a site inside a place) becomes a place enclosed by the place it belongs to. |
+| `SourceTable` | Source | The reference number becomes a source attribute. |
+| `CitationTable` | Citation | The reference number becomes the citation's page. |
+| Inline notes | Note | RootsMagic's `<b>` and `<i>` markup becomes Gramps style tags, so bold and italic survive. |
+| `MultimediaTable` | Media | The URL is preferred over the file path, and the MIME type follows the RootsMagic media kind. |
+| `AddressTable` | Repository | An address a source points at is the repository that holds it. |
+
+### Keeping the RootsMagic identity
+
+Every imported object records where it came from, so it can always be
+traced back to the RootsMagic record it was made from. A person carries
+the RootsMagic UUID as a `_UID` attribute; families, events, sources,
+citations and media objects carry their RootsMagic table and id as a
+`_RMID` attribute, which reads as `Event:12`.
+
+Gramps gives places, repositories and notes no attribute slot, so those
+three cannot carry theirs. Nothing is faked into their names or codes
+to make up for it.
+
+### Dates
+
+RootsMagic keeps a date as the researcher's own words (`"12 JUN 1840"`,
+`"BEF 1840"`, `"BET 1840 AND 1850"`) plus a sortable number. The words
+are what the importer reads, because they carry the qualifier and the
+range that the sortable number has thrown away. The researcher's
+original wording is kept alongside the parsed date.
+
+### Private and living people
+
+RootsMagic's private flag becomes the Gramps privacy flag. RootsMagic
+also has a separate "living" flag, and Gramps has no equivalent, so
+the number of living people is reported rather than guessed at.
+
+## Known limits
+
+- **Media paths point at the original researcher's machine.** The
+  import carries the path across faithfully; the files do not move
+  with it. Point Gramps' media base directory at the RootsMagic media
+  folder to find them.
+- **RootsMagic's own rendered citation strings are not imported.**
+  `ShortFootnote`, `Footnote` and `Bibliography` are the output of
+  applying a source template, and Gramps renders its own footnotes from
+  the citation's fields. The count of the affected citations is in the
+  import report.
+- **A citation attached to a source loses that attachment.** Gramps
+  sources cannot own citations. The citation itself still comes across.
+- **RootsMagic's place hierarchy is in the place name, not in a
+  column.** There is no parent-place column in the RootsMagic schema
+  to read a hierarchy from, so a place's name is carried across as
+  written. Places that are *details* of another place (a site inside a
+  place) do carry their parent across, because RootsMagic does record
+  that.
+
+## Layout
+
+```
+Rm11Import.py          the entry point Gramps calls
+Rm11Import.gpr.py      the plugin registration
+rmimport/              the mapping layer
+    reader.py          RootsMagic → intermediate records (SQL only)
+    records.py         the intermediate record types
+    builders.py        intermediate records → Gramps objects
+    mapping.py         the RootsMagic/Gramps vocabulary tables
+    rmdate.py          RootsMagic's date vocabulary
+    gramsdate.py       RootsMagic dates → Gramps dates
+    gramsnote.py       RootsMagic markup → Gramps notes
+    handles.py         RootsMagic identity → Gramps handle
+    importer.py        the write into the Gramps tree
+rmread/                the read-only RootsMagic reader (vendored, MIT)
+tests/                 the test suite
+```
+
+The split is deliberate. The reader half knows about SQLite and
+nothing about Gramps; the builder half knows about Gramps and nothing
+about SQLite. Each can be tested on its own.
+
+## Running the tests
+
+The tests never open a real RootsMagic file — they build a synthetic
+one, the same way `rmread` does.
+
+```powershell
+python -m unittest discover -s tests -t . -p "test_*.py"
+```
+
+On a machine with no PyGObject, a small stub stands in for the one
+name Gramps' `gen` layer needs (`GLib`, for the user's data
+directories). On a machine that has PyGObject, the real thing is used.
+
+## Trying it on a real file
+
+The test suite never opens a real RootsMagic file — real files hold
+living people's records — so there is a separate script for trying the
+addon against one on your own machine:
+
+```powershell
+python scripts/smoke_test.py "C:\path\to\your.rmtree"
+```
+
+It reads the file, imports it into a scratch Gramps tree, and checks
+three things: that the counts in the tree are the counts that should
+have arrived, that the import report agrees with the tree, and that
+every reference in the tree points at something that is actually there.
+It prints what it finds and exits non-zero if something is wrong.
+
+To start from a tree that already holds data rather than an empty one,
+pass it:
+
+```powershell
+python scripts/smoke_test.py "C:\path\to\your.rmtree" --tree "C:\path\to\gramps\tree"
+```
+
+The tree is **copied** first and the import goes into the copy. A tree
+that is open in a running Gramps is written by that process from its own
+in-memory copy; writing underneath it from another process risks a torn
+tree, and the running Gramps would not show the new objects anyway. So
+this script never touches your tree — to import into the tree you have
+open, use **File → Import → RootsMagic 11** in Gramps itself.
+
+## Third-party code
+
+`rmread/` is a verbatim copy of
+[rmread](https://github.com/tmills80/rmread) at commit `b220154`,
+which is MIT licensed; its licence is kept alongside it. It is vendored
+rather than depended on because RootsMagic readers need it, it is
+standard-library only, and a Gramps addon has to work from a single
+directory with no install step.
+
+## Licence
+
+GPL-2.0-or-later, the same licence Gramps and its addons use.

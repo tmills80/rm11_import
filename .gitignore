@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# RootsMagic files hold real people's records. Never commit one.
+*.rmtree
+*.rmgc

@@ -1,0 +1,223 @@
+#
+# Rm11Import — RootsMagic 11 import addon for Gramps
+#
+# Copyright (C) 2026  Tristan Mills
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
+"""Reading a RootsMagic database."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from rmimport.reader import OWNER_CITATION, OWNER_EVENT, OWNER_PERSON, read_tree
+
+from .fixture import build_rmtree
+
+
+class TestReadTree(unittest.TestCase):
+    """The synthetic RootsMagic tree, read back."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_test_")
+        cls.path = build_rmtree(Path(cls._dir.name) / "fixture.rmtree")
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def test_version(self):
+        self.assertEqual(self.tree.rm_version, 11000)
+
+    def test_people(self):
+        self.assertEqual(len(self.tree.people), 4)
+        john = next(p for p in self.tree.people if p.person_id == 1)
+        self.assertEqual(john.unique_id, "RM-UUID-1")
+        # RootsMagic: 0 = male, 1 = female, 2 = unknown.
+        self.assertEqual(john.sex, 0)
+        self.assertFalse(john.is_private)
+        self.assertEqual(john.primary_name.surname, "Smith")
+        self.assertEqual(john.primary_name.given, "John")
+        self.assertEqual(john.primary_name.suffix, "Sr.")
+        self.assertEqual(john.primary_name.nickname, "Johnny")
+
+    def test_alternate_names(self):
+        mary = next(p for p in self.tree.people if p.person_id == 2)
+        self.assertEqual(len(mary.alt_names), 1)
+        self.assertEqual(mary.alt_names[0].name_type, 1)
+        self.assertEqual(mary.alt_names[0].surname, "Smith")
+
+    def test_person_events(self):
+        john = next(p for p in self.tree.people if p.person_id == 1)
+        self.assertEqual(john.event_ids, (1, 2, 3))
+
+    def test_person_is_a_parent_and_a_child(self):
+        anne = next(p for p in self.tree.people if p.person_id == 3)
+        # Anne is a child in family 1, and a parent in no family.
+        self.assertEqual(anne.parent_family_ids, (1,))
+        self.assertEqual(anne.child_family_ids, ())
+        john = next(p for p in self.tree.people if p.person_id == 1)
+        self.assertEqual(john.child_family_ids, (1,))
+
+    def test_private_and_living_flags(self):
+        pat = next(p for p in self.tree.people if p.person_id == 4)
+        self.assertTrue(pat.is_private)
+        anne = next(p for p in self.tree.people if p.person_id == 3)
+        self.assertTrue(anne.living)
+
+    def test_families_and_children(self):
+        self.assertEqual(len(self.tree.families), 1)
+        family = self.tree.families[0]
+        self.assertEqual(family.father_id, 1)
+        self.assertEqual(family.mother_id, 2)
+        self.assertEqual(len(family.children), 1)
+        self.assertEqual(family.children[0].child_id, 3)
+        self.assertTrue(family.children[0].rel_father)
+        self.assertTrue(family.children[0].rel_mother)
+
+    def test_events(self):
+        self.assertEqual(len(self.tree.events), 5)
+        birth = next(e for e in self.tree.events if e.event_id == 1)
+        self.assertEqual(birth.event_type_name, "Birth")
+        self.assertEqual(birth.date, "1 JAN 1900")
+        self.assertEqual(birth.description, "Born at home")
+        self.assertTrue(birth.is_primary)
+        # OwnerType 0 is a person.
+        self.assertEqual(birth.owner_type, 0)
+        self.assertEqual(birth.owner_id, 1)
+
+    def test_family_event(self):
+        marriage = next(e for e in self.tree.events if e.event_id == 4)
+        # OwnerType 1 is a family.
+        self.assertEqual(marriage.owner_type, 1)
+        self.assertEqual(marriage.owner_id, 1)
+        self.assertEqual(marriage.event_type_name, "Marriage")
+
+    def test_custom_fact_type_keeps_its_name(self):
+        custom = next(e for e in self.tree.events if e.event_id == 5)
+        self.assertEqual(custom.event_type_name, "Emigrated")
+
+    def test_places_are_deduplicated_against_their_master(self):
+        # Place 2 is a duplicate of the master place 1, so only the
+        # master is imported — and the event points at the master.
+        self.assertEqual(len(self.tree.places), 2)
+        place_ids = {p.place_id for p in self.tree.places}
+        self.assertEqual(place_ids, {1, 3})
+
+        birth = next(e for e in self.tree.events if e.event_id == 1)
+        self.assertEqual(birth.place_id, 1)
+        self.assertEqual(birth.site_id, 3)
+
+    def test_place_detail_knows_its_parent(self):
+        detail = next(p for p in self.tree.places if p.place_id == 3)
+        self.assertEqual(detail.parent_place_id, 1)
+        self.assertEqual(detail.place_type, 2)
+
+    def test_coordinates_are_converted_to_degrees(self):
+        master = next(p for p in self.tree.places if p.place_id == 1)
+        self.assertAlmostEqual(master.latitude, 5.1507, places=4)
+        self.assertAlmostEqual(master.longitude, -0.0272, places=4)
+
+    def test_sources(self):
+        self.assertEqual(len(self.tree.sources), 1)
+        source = self.tree.sources[0]
+        self.assertEqual(source.name, "Bristol Parish Register")
+        self.assertEqual(source.ref_number, "BPR/1/2")
+        self.assertEqual(source.actual_text, "The transcribed entry")
+        self.assertEqual(source.comments, "Some comments")
+
+    def test_citations(self):
+        self.assertEqual(len(self.tree.citations), 1)
+        citation = self.tree.citations[0]
+        self.assertEqual(citation.source_id, 1)
+        self.assertEqual(citation.ref_number, "folio 12")
+        self.assertEqual(citation.actual_text, "The entry text")
+
+    def test_citation_links_reach_the_event_and_the_person(self):
+        birth = next(e for e in self.tree.events if e.event_id == 1)
+        # Owner type 2 is an event in the global link-table enum.
+        self.assertEqual(birth.citation_ids, (1,))
+        john = next(p for p in self.tree.people if p.person_id == 1)
+        # Owner type 7 is one of RootsMagic's person-level owner types.
+        self.assertEqual(john.citation_ids, (1,))
+
+    def test_media(self):
+        self.assertEqual(len(self.tree.media), 1)
+        media = self.tree.media[0]
+        self.assertEqual(media.media_type, 1)
+        self.assertEqual(media.media_path, "C:/photos/john.jpg")
+        self.assertEqual(media.media_file, "john.jpg")
+        john = next(p for p in self.tree.people if p.person_id == 1)
+        self.assertEqual(john.media_ids, (1,))
+
+    def test_repositories(self):
+        self.assertEqual(len(self.tree.repositories), 1)
+        repository = self.tree.repositories[0]
+        self.assertEqual(repository.name, "Bristol Archives")
+        self.assertEqual(repository.city, "Bristol")
+        self.assertEqual(repository.url, "https://example.org/archives")
+        source = self.tree.sources[0]
+        self.assertEqual(source.repository_ids, (1,))
+
+    def test_notes_are_collected_and_deduplicated(self):
+        # John has a note, the birth event has a note, the family has a
+        # note, the source has a note and a transcription, and the
+        # citation has a note and a transcription.
+        types = {note.note_type for note in self.tree.notes}
+        self.assertIn("Person Note", types)
+        self.assertIn("Event Note", types)
+        self.assertIn("Family Note", types)
+        self.assertIn("Source Note", types)
+        self.assertIn("Source text", types)
+        self.assertIn("Citation", types)
+
+    def test_note_owners(self):
+        john_note = next(
+            note for note in self.tree.notes if note.note_type == "Person Note"
+        )
+        self.assertEqual(john_note.owners, ((OWNER_PERSON, 1),))
+        self.assertIn("<b>", john_note.text)
+
+    def test_orphans_are_counted(self):
+        # Every citation in the fixture has an owner, so there should
+        # be no orphan citations.
+        self.assertNotIn("citations with no owner", self.tree.dropped)
+
+
+class TestReadTreeErrors(unittest.TestCase):
+    """Reading something that is not a RootsMagic database."""
+
+    def test_missing_file(self):
+        with self.assertRaises(FileNotFoundError):
+            read_tree(Path(tempfile.gettempdir()) / "definitely-not-here.rmtree")
+
+    def test_not_a_rootsmagic_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "not.rmtree"
+            path.write_text("this is not a database")
+            from rmread import SchemaError
+
+            with self.assertRaises(SchemaError):
+                read_tree(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

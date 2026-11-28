@@ -1,0 +1,294 @@
+#
+# Rm11Import — RootsMagic 11 import addon for Gramps
+#
+# Copyright (C) 2026  Tristan Mills
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
+"""The intermediate record types read out of a RootsMagic database.
+
+These dataclasses are the seam between the SQL half of this addon and
+the Gramps half. They mirror the RootsMagic tables closely enough to be
+readable against ``rmread``'s schema reference, and carry nothing that
+Gramps does not need.
+
+Every cross-reference is expressed as a RootsMagic id — an integer
+primary key, or a person's ``UniqueID`` — and never as a Gramps handle.
+Handles are minted later, by the importer, so that a record set can be
+built and inspected without a database in sight.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+#: RootsMagic ``PersonTable.Sex`` values.
+#:
+#: RM stores 0 = male, 1 = female, 2 = unknown. This is the *opposite*
+#: of the order an earlier version of rmread's schema notes claimed,
+#: and was corrected against a real tree — see rm2gramps' ``people.py``
+#: for the three independent lines of evidence.
+SEX_MALE = 0
+SEX_FEMALE = 1
+SEX_UNKNOWN = 2
+
+
+@dataclass(frozen=True)
+class NameRecord:
+    """One row of RootsMagic's ``NameTable``."""
+
+    surname: str = ""
+    given: str = ""
+    prefix: str = ""
+    suffix: str = ""
+    nickname: str = ""
+    #: RM ``NameType``: 0 = birth/primary, 1 = married, 2 = alias,
+    #: 3 = immigrant, 4 = maiden.
+    name_type: int = 0
+    is_primary: bool = False
+
+
+@dataclass(frozen=True)
+class PersonRecord:
+    """One row of RootsMagic's ``PersonTable`` plus everything attached."""
+
+    person_id: int = 0
+    #: RM's own UUID for the person. Stable across exports, and the
+    #: natural key for a researcher to quote.
+    unique_id: str = ""
+    #: One of :data:`SEX_MALE`, :data:`SEX_FEMALE`, :data:`SEX_UNKNOWN`.
+    sex: int = SEX_UNKNOWN
+    is_private: bool = False
+    living: bool = False
+    primary_name: NameRecord = field(default_factory=NameRecord)
+    alt_names: tuple[NameRecord, ...] = ()
+    #: ``EventID``s of the events this person owns (``OwnerType = 0``).
+    event_ids: tuple[int, ...] = ()
+    #: ``FamilyID``s of the families this person is a *child* of.
+    parent_family_ids: tuple[int, ...] = ()
+    #: ``FamilyID``s of the families this person is a *parent* in.
+    child_family_ids: tuple[int, ...] = ()
+    #: ``CitationID``s attached to the person itself.
+    citation_ids: tuple[int, ...] = ()
+    #: ``MediaID``s attached to the person.
+    media_ids: tuple[int, ...] = ()
+    #: The person's own inline note, if any.
+    note_text: str = ""
+
+
+@dataclass(frozen=True)
+class EventRecord:
+    """One row of RootsMagic's ``EventTable``.
+
+    ``owner_type`` / ``owner_id`` follow the ``EventTable`` enum:
+    0 = person, 1 = family, 2 = source.
+    """
+
+    event_id: int = 0
+    event_type: int = 0
+    event_type_name: str = ""
+    date: str = ""
+    sort_date: int = 0
+    place_id: int = 0
+    #: ``EventTable.SiteID`` — the *place detail* (a site within the
+    #: place) the event happened at, if the researcher recorded one.
+    site_id: int = 0
+    is_primary: bool = False
+    description: str = ""
+    note_text: str = ""
+    owner_type: int = 0
+    owner_id: int = 0
+    citation_ids: tuple[int, ...] = ()
+    media_ids: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class ChildRef:
+    """One row of RootsMagic's ``ChildTable``."""
+
+    child_id: int = 0
+    child_order: int = 0
+    #: RM's ``RelFather`` / ``RelMother``: 1 = biological, 0 = not.
+    rel_father: bool = False
+    rel_mother: bool = False
+
+
+@dataclass(frozen=True)
+class FamilyRecord:
+    """One row of RootsMagic's ``FamilyTable`` plus everything attached."""
+
+    family_id: int = 0
+    father_id: int = 0
+    mother_id: int = 0
+    children: tuple[ChildRef, ...] = ()
+    #: ``EventID``s of the events this family owns (``OwnerType = 1``).
+    event_ids: tuple[int, ...] = ()
+    citation_ids: tuple[int, ...] = ()
+    media_ids: tuple[int, ...] = ()
+    note_text: str = ""
+
+
+@dataclass(frozen=True)
+class PlaceRecord:
+    """One row of RootsMagic's ``PlaceTable``.
+
+    RootsMagic's ``PlaceType`` distinguishes three kinds of row:
+
+    ``0``
+        A place associated with records — the ordinary case.
+    ``1``
+        A master place — the canonical record behind a name.
+    ``2``
+        A *place detail*: a site within a place ("12 High Street" in
+        "Bristol"). Its ``MasterID`` points at the place it belongs to,
+        not at a canonical record.
+
+    ``master_id`` means different things for the two kinds, so the
+    importer reads ``place_type`` before it reads ``master_id``.
+    """
+
+    place_id: int = 0
+    name: str = ""
+    abbrev: str = ""
+    #: RM's ``PlaceType``: 0 = place, 1 = master place, 2 = place detail.
+    place_type: int = 0
+    #: RM's ``MasterID`` — the canonical record for a place, or the
+    #: parent place for a place detail.
+    master_id: int = 0
+    latitude: float = 0.0
+    longitude: float = 0.0
+    latlong_exact: bool = False
+    note_text: str = ""
+    #: The place this one sits inside, when it is a place detail.
+    #: Resolved by the reader from ``MasterID``.
+    parent_place_id: int = 0
+
+
+@dataclass(frozen=True)
+class SourceRecord:
+    """One row of RootsMagic's ``SourceTable``."""
+
+    source_id: int = 0
+    name: str = ""
+    ref_number: str = ""
+    #: The researcher's verbatim transcription of the source.
+    actual_text: str = ""
+    #: The researcher's own comments about the source.
+    comments: str = ""
+    is_private: bool = False
+    citation_ids: tuple[int, ...] = ()
+    media_ids: tuple[int, ...] = ()
+    #: ``AddressID``s of the repositories that hold this source.
+    repository_ids: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class CitationRecord:
+    """One row of RootsMagic's ``CitationTable``."""
+
+    citation_id: int = 0
+    source_id: int = 0
+    ref_number: str = ""
+    #: The researcher's verbatim transcription of this citation.
+    actual_text: str = ""
+    comments: str = ""
+    citation_name: str = ""
+    #: RootsMagic's *rendered* citation string. Gramps renders its own
+    #: from the citation's own fields, so these are carried for the
+    #: record but not used as a Gramps field.
+    short_footnote: str = ""
+    footnote: str = ""
+    bibliography: str = ""
+    media_ids: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class MediaRecord:
+    """One row of RootsMagic's ``MultimediaTable``."""
+
+    media_id: int = 0
+    #: RM's own media kind code: 1 = image, 2 = document, …
+    media_type: int = 0
+    media_path: str = ""
+    media_file: str = ""
+    url: str = ""
+    caption: str = ""
+    ref_number: str = ""
+    date: str = ""
+    sort_date: int = 0
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class RepositoryRecord:
+    """One row of RootsMagic's ``AddressTable``.
+
+    RootsMagic has no repository entity: an address that a source
+    points at *is* the repository.
+    """
+
+    address_id: int = 0
+    name: str = ""
+    street: str = ""
+    street2: str = ""
+    city: str = ""
+    state: str = ""
+    postal_code: str = ""
+    country: str = ""
+    phone: str = ""
+    email: str = ""
+    url: str = ""
+    note_text: str = ""
+
+
+@dataclass(frozen=True)
+class NoteRecord:
+    """One synthesised note.
+
+    RootsMagic has no note table — notes are inline on their owner.
+    The importer collects them, dedups them by ``(type, text)`` and
+    turns each unique pair into one of these.
+
+    ``note_type`` is a Gramps note type name. ``text`` is the raw
+    RootsMagic markup, still carrying its ``<b>`` / ``<i>`` tags.
+    """
+
+    note_type: str = "General"
+    text: str = ""
+    #: The owners this note hangs off, as ``(owner_type, owner_id)``
+    #: pairs using the global link-table enum.
+    owners: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class Tree:
+    """Everything read out of one RootsMagic database."""
+
+    rm_version: int = 0
+    people: tuple[PersonRecord, ...] = ()
+    families: tuple[FamilyRecord, ...] = ()
+    events: tuple[EventRecord, ...] = ()
+    places: tuple[PlaceRecord, ...] = ()
+    sources: tuple[SourceRecord, ...] = ()
+    citations: tuple[CitationRecord, ...] = ()
+    media: tuple[MediaRecord, ...] = ()
+    repositories: tuple[RepositoryRecord, ...] = ()
+    notes: tuple[NoteRecord, ...] = ()
+    #: RootsMagic ``FactTypeTable`` — event type id → display name.
+    fact_types: dict[int, str] = field(default_factory=dict)
+    #: Counts of the things RootsMagic holds that Gramps has no home
+    #: for. Surfaced in the import report rather than dropped silently.
+    dropped: dict[str, int] = field(default_factory=dict)

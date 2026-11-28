@@ -1,0 +1,319 @@
+#
+# Rm11Import — RootsMagic 11 import addon for Gramps
+#
+# Copyright (C) 2026  Tristan Mills
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
+"""The whole import, end to end, into a real Gramps database."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from gramps.gen.user import User
+from gramps.plugins.db.dbapi.sqlite import SQLite
+
+import Rm11Import
+from rmimport.importer import Rm11Importer
+from rmimport.reader import read_tree
+
+from .fixture import build_rmtree
+
+
+def make_tree(directory):
+    """An empty Gramps tree, backed by SQLite, in ``directory``."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    database = SQLite()
+    database.load(directory)
+    return database
+
+
+class ImportTestCase(unittest.TestCase):
+    """A temporary Gramps tree, and the RootsMagic file to import."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_e2e_")
+        self.rmtree_path = build_rmtree(Path(self._dir.name) / "fixture.rmtree")
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+
+class TestImportIntoDatabase(ImportTestCase):
+    """Everything lands in the tree, and it all points at each other."""
+
+    def setUp(self):
+        super().setUp()
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def test_counts(self):
+        self.assertEqual(self.db.get_number_of_people(), 4)
+        self.assertEqual(self.db.get_number_of_families(), 1)
+        self.assertEqual(self.db.get_number_of_events(), 5)
+        # The duplicate place was collapsed into its master.
+        self.assertEqual(self.db.get_number_of_places(), 2)
+        self.assertEqual(self.db.get_number_of_sources(), 1)
+        self.assertEqual(self.db.get_number_of_citations(), 1)
+        self.assertEqual(self.db.get_number_of_media(), 1)
+        self.assertEqual(self.db.get_number_of_repositories(), 1)
+
+    def test_report_counts(self):
+        self.assertEqual(self.info.counts["People"], 4)
+        self.assertEqual(self.info.counts["Families"], 1)
+        self.assertEqual(self.info.counts["Events"], 5)
+        self.assertEqual(self.info.counts["Places"], 2)
+
+    def test_report_is_shaped_for_the_statistics_dialog(self):
+        report = self.info.info_text()
+        self.assertIsInstance(report, list)
+        self.assertTrue(report)
+        self.assertIsInstance(report[0], str)
+        self.assertIsInstance(report[1], list)
+
+    def test_people_are_in_the_tree(self):
+        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
+        names = {p.get_primary_name().get_surname() for p in people}
+        self.assertIn("Smith", names)
+        self.assertIn("Jones", names)
+
+    def test_a_person_carries_their_rootsmagic_uuid(self):
+        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
+        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
+        values = [attr.get_value() for attr in john.get_attribute_list()]
+        self.assertIn("RM-UUID-1", values)
+
+    def test_the_rootsmagic_id_survives_the_write(self):
+        # The attribute has to survive the trip to disk, not just exist
+        # in the object the builder handed over.
+        events = [self.db.get_event_from_handle(h) for h in self.db.get_event_handles()]
+        birth = next(e for e in events if e.get_type() == e.type.BIRTH)
+        values = [attr.get_value() for attr in birth.get_attribute_list()]
+        self.assertTrue(any(value.startswith("Event:") for value in values))
+
+    def test_the_source_carries_its_rootsmagic_id(self):
+        source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
+        values = [attr.get_value() for attr in source.get_attribute_list()]
+        self.assertIn("Source:1", values)
+
+    def test_a_person_references_their_events(self):
+        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
+        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
+        birth = self.db.get_event_from_handle(john.get_birth_ref().get_reference_handle())
+        self.assertIsNotNone(birth)
+        self.assertEqual(birth.get_type(), birth.type.BIRTH)
+
+    def test_the_family_points_at_real_people(self):
+        family = self.db.get_family_from_handle(
+            self.db.get_family_handles()[0]
+        )
+        father = self.db.get_person_from_handle(family.get_father_handle())
+        mother = self.db.get_person_from_handle(family.get_mother_handle())
+        self.assertIsNotNone(father)
+        self.assertIsNotNone(mother)
+        self.assertEqual(father.get_primary_name().get_first_name(), "John")
+        self.assertEqual(mother.get_primary_name().get_first_name(), "Mary")
+
+    def test_the_citation_points_at_its_source(self):
+        citation = self.db.get_citation_from_handle(
+            self.db.get_citation_handles()[0]
+        )
+        source = self.db.get_source_from_handle(citation.get_reference_handle())
+        self.assertIsNotNone(source)
+        self.assertEqual(source.get_title(), "Bristol Parish Register")
+
+    def test_the_citation_is_referenced_by_the_person(self):
+        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
+        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
+        self.assertTrue(john.get_citation_list())
+        citation = self.db.get_citation_from_handle(john.get_citation_list()[0])
+        self.assertIsNotNone(citation)
+
+    def test_the_source_points_at_its_repository(self):
+        source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
+        refs = source.get_reporef_list()
+        self.assertEqual(len(refs), 1)
+        repository = self.db.get_repository_from_handle(
+            refs[0].get_reference_handle()
+        )
+        self.assertIsNotNone(repository)
+        self.assertEqual(repository.get_name(), "Bristol Archives")
+
+    def test_the_event_points_at_a_real_place(self):
+        events = [self.db.get_event_from_handle(h) for h in self.db.get_event_handles()]
+        birth = next(e for e in events if e.get_type() == e.type.BIRTH)
+        place = self.db.get_place_from_handle(birth.get_place_handle())
+        self.assertIsNotNone(place)
+        self.assertEqual(place.get_title(), "12 Bridge Street, Bristol")
+
+    def test_the_place_detail_is_enclosed_by_its_place(self):
+        places = [self.db.get_place_from_handle(h) for h in self.db.get_place_handles()]
+        detail = next(p for p in places if p.get_title().startswith("12 Bridge"))
+        refs = detail.get_placeref_list()
+        self.assertEqual(len(refs), 1)
+        parent = self.db.get_place_from_handle(refs[0].get_reference_handle())
+        self.assertEqual(parent.get_title(), "Bristol, England")
+
+    def test_notes_came_across_with_their_styling(self):
+        notes = [self.db.get_note_from_handle(h) for h in self.db.get_note_handles()]
+        self.assertTrue(notes)
+        styled = [n for n in notes if n.get_styledtext().get_tags()]
+        self.assertTrue(styled)
+        self.assertIn("John's own note", [n.get() for n in notes])
+
+    def test_every_reference_resolves(self):
+        """Nothing in the tree may point at something that is not there.
+
+        A dangling handle is the failure that matters most in an
+        import: the object looks fine in the tree view and breaks when
+        it is opened. A note is the easy one to get wrong, because a
+        note added without a handle is quietly given a new one.
+        """
+        db = self.db
+        people = {h: db.get_person_from_handle(h) for h in db.get_person_handles()}
+        families = {h: db.get_family_from_handle(h) for h in db.get_family_handles()}
+        events = {h: db.get_event_from_handle(h) for h in db.get_event_handles()}
+        places = {h: db.get_place_from_handle(h) for h in db.get_place_handles()}
+        sources = {h: db.get_source_from_handle(h) for h in db.get_source_handles()}
+        citations = {h: db.get_citation_from_handle(h) for h in db.get_citation_handles()}
+        media = {h: db.get_media_from_handle(h) for h in db.get_media_handles()}
+        repositories = {
+            h: db.get_repository_from_handle(h) for h in db.get_repository_handles()
+        }
+        notes = {h for h in db.get_note_handles()}
+
+        for person in people.values():
+            for ref in person.get_event_ref_list():
+                self.assertIn(ref.get_reference_handle(), events)
+            for handle in person.get_family_handle_list():
+                self.assertIn(handle, families)
+            for handle in person.get_parent_family_handle_list():
+                self.assertIn(handle, families)
+            for handle in person.get_citation_list():
+                self.assertIn(handle, citations)
+            for handle in person.get_note_list():
+                self.assertIn(handle, notes)
+
+        for family in families.values():
+            if family.get_father_handle():
+                self.assertIn(family.get_father_handle(), people)
+            if family.get_mother_handle():
+                self.assertIn(family.get_mother_handle(), people)
+            for ref in family.get_child_ref_list():
+                self.assertIn(ref.get_reference_handle(), people)
+            for ref in family.get_event_ref_list():
+                self.assertIn(ref.get_reference_handle(), events)
+            for handle in family.get_note_list():
+                self.assertIn(handle, notes)
+
+        for event in events.values():
+            if event.get_place_handle():
+                self.assertIn(event.get_place_handle(), places)
+            for handle in event.get_citation_list():
+                self.assertIn(handle, citations)
+            for handle in event.get_note_list():
+                self.assertIn(handle, notes)
+
+        for place in places.values():
+            for ref in place.get_placeref_list():
+                self.assertIn(ref.get_reference_handle(), places)
+            for handle in place.get_note_list():
+                self.assertIn(handle, notes)
+
+        for source in sources.values():
+            for ref in source.get_reporef_list():
+                self.assertIn(ref.get_reference_handle(), repositories)
+            for handle in source.get_note_list():
+                self.assertIn(handle, notes)
+
+        for citation in citations.values():
+            self.assertIn(citation.get_reference_handle(), sources)
+            for handle in citation.get_note_list():
+                self.assertIn(handle, notes)
+
+        for item in media.values():
+            for handle in item.get_note_list():
+                self.assertIn(handle, notes)
+
+        for repository in repositories.values():
+            for handle in repository.get_note_list():
+                self.assertIn(handle, notes)
+
+    def test_a_persons_note_points_at_a_note_that_is_there(self):
+        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
+        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
+        self.assertTrue(john.get_note_list())
+        for handle in john.get_note_list():
+            self.assertIsNotNone(self.db.get_note_from_handle(handle))
+
+    def test_media_came_across(self):
+        media = self.db.get_media_from_handle(self.db.get_media_handles()[0])
+        self.assertEqual(media.get_path(), "C:/photos/john.jpg")
+        self.assertEqual(media.get_mime_type(), "image/jpeg")
+
+    def test_the_tree_still_opens(self):
+        # The tree is re-read from disk, so this checks that what was
+        # written is what a later Gramps session would see.
+        self.db.close()
+        reopened = make_tree(self.db_dir)
+        try:
+            self.assertEqual(reopened.get_number_of_people(), 4)
+            self.assertEqual(reopened.get_number_of_families(), 1)
+            self.assertEqual(reopened.get_number_of_citations(), 1)
+        finally:
+            reopened.close()
+            self.db = make_tree(self.db_dir)
+
+
+class TestImportTwice(ImportTestCase):
+    """Importing the same tree twice must not collide."""
+
+    def test_two_imports_both_land(self):
+        Rm11Importer(self.db, read_tree(self.rmtree_path), User()).run()
+        Rm11Importer(self.db, read_tree(self.rmtree_path), User()).run()
+        self.assertEqual(self.db.get_number_of_people(), 8)
+        self.assertEqual(self.db.get_number_of_families(), 2)
+
+
+class TestPluginEntryPoint(ImportTestCase):
+    """The function Gramps calls."""
+
+    def test_import_data(self):
+        info = Rm11Import.importData(self.db, str(self.rmtree_path), User())
+        self.assertIsNotNone(info)
+        self.assertEqual(self.db.get_number_of_people(), 4)
+
+    def test_a_file_that_is_not_a_rootsmagic_tree_is_refused(self):
+        path = Path(self._dir.name) / "not.rmtree"
+        path.write_text("nonsense")
+        self.assertIsNone(Rm11Import.importData(self.db, str(path), User()))
+        self.assertEqual(self.db.get_number_of_people(), 0)
+
+    def test_a_missing_file_is_refused(self):
+        missing = Path(self._dir.name) / "missing.rmtree"
+        self.assertIsNone(Rm11Import.importData(self.db, str(missing), User()))
+        self.assertEqual(self.db.get_number_of_people(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
