@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RootsMagic 11 import addon for Gramps</title>
+<style>
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.6;
+    max-width: 44rem;
+    margin: 3rem auto;
+    padding: 0 1.25rem;
+    color: #1c1c1c;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 0.25rem; }
+  p.lead { color: #555; margin-top: 0; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; }
+  code, pre {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 0.9rem;
+  }
+  pre {
+    background: #f5f5f5;
+    padding: 0.75rem 1rem;
+    border-radius: 4px;
+    overflow-x: auto;
+  }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.35rem 1.25rem 0.35rem 0; border-bottom: 1px solid #ddd; }
+  footer { margin-top: 3rem; color: #777; font-size: 0.9rem; }
+  a { color: #0b5cad; }
+</style>
+</head>
+<body>
+
+<h1>RootsMagic 11 import addon for Gramps</h1>
+<p class="lead">An addon server for Gramps: it serves the
+<a href="https://github.com/tmills80/rm11_import">RootsMagic 11 import
+addon</a> so Gramps can install it from its own addon manager.</p>
+
+<h2>Adding this server to Gramps</h2>
+
+<p>In Gramps, open <em>Tools → Plugin Manager</em>, then the
+<strong>Addons</strong> tab, and add this project:</p>
+
+<pre>https://tmills80.github.io/rm11_import</pre>
+
+<p>Give it any name you like — <em>RootsMagic 11</em> is as good as
+any — and tick it to enable it. Then press <strong>Refresh</strong>: the
+addon appears in the list with an <strong>Install</strong> button.</p>
+
+<p>After installing it, restart Gramps and the importer is under
+<em>File → Import → RootsMagic 11</em>.</p>
+
+<h2>What is here</h2>
+
+<table>
+  <tr><th>Path</th><th>What it is</th></tr>
+  <tr><td><code>listings/addons-en.json</code></td>
+      <td>The listing Gramps reads: the addons this server offers.</td></tr>
+  <tr><td><code>download/Rm11Import.addon.zip</code></td>
+      <td>The addon itself, as Gramps unpacks it.</td></tr>
+</table>
+
+<h2>The addon</h2>
+
+<p>It reads a RootsMagic 11 database (<code>.rmtree</code>) directly and
+writes it into the open Gramps tree as Gramps objects: people, families,
+events, places, sources, citations, notes, media and repositories, all of
+them, wired to each other.</p>
+
+<p>RootsMagic exports to GEDCOM and nothing else, and the GEDCOM
+round-trip throws away what a researcher actually works with: the precise
+fact types, the full citation detail, the multimedia links and the place
+structure. This reads the RootsMagic database itself.</p>
+
+<p>Sources and documentation:
+<a href="https://github.com/tmills80/rm11_import">github.com/tmills80/rm11_import</a></p>
+
+<footer>
+GPL-2.0-or-later. The bundled <code>rmread</code> reader is MIT licensed.
+</footer>
+
+</body>
+</html>

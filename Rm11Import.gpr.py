@@ -21,12 +21,17 @@
 """Gramps plugin registration for the RootsMagic 11 importer."""
 
 # Gramps executes this file with a prepared environment that already
-# carries a gettext function as ``_``. The environment has no
-# ``__file__``, so the addon's own translator cannot be looked up from
-# here — the plugin's name and description are translated with the
-# core catalogue, which is what the rest of Gramps does at this point.
-from gramps.gen.plug._pluginreg import IMPORT, STABLE, register
-
+# carries ``register``, the plugin type constants and a gettext
+# function as ``_``. This addon has to use *those* names rather than
+# importing its own: when the addon manager inspects a downloaded
+# archive it replaces ``register`` with a recorder, and an imported
+# one would shadow it — the addon would then look as if it had
+# registered nothing, and would not be installed.
+#
+# The environment has no ``__file__``, so the addon's own translator
+# cannot be looked up from here — the plugin's name and description are
+# translated with the core catalogue, which is what the rest of Gramps
+# does at this point.
 register(
     IMPORT,
     id="im_rm11",
