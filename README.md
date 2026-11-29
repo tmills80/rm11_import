@@ -119,11 +119,22 @@ to make up for it.
 
 ### Dates
 
-RootsMagic keeps a date as the researcher's own words (`"12 JUN 1840"`,
-`"BEF 1840"`, `"BET 1840 AND 1850"`) plus a sortable number. The words
-are what the importer reads, because they carry the qualifier and the
-range that the sortable number has thrown away. The researcher's
-original wording is kept alongside the parsed date.
+RootsMagic does not keep a date as the researcher's own words. It keeps a
+fixed-layout code — `D.+18910405..+00000000..` — and renders the words
+from it. The importer reads the code and builds the Gramps date from it,
+and writes the words RootsMagic would have shown (`5 Apr 1891`) beside it,
+so a date Gramps could not make sense of is still readable in the Gramps
+UI rather than being lost.
+
+The qualifiers come across as well. "About" and "circa" become Gramps
+modifiers, "estimated" and "calculated" become Gramps qualities, and the
+confidence words — "probably", "possibly", "likely" — become "estimated",
+which is the nearest Gramps has; "certain" is the same as no qualifier at
+all. A double-dated year, 1675/6, becomes a Gramps double date.
+
+Two dates that RootsMagic holds as alternatives — `or` — keep the first as
+the value and both in the text. The count of the affected dates is in the
+import report.
 
 ### Private and living people
 
@@ -150,6 +161,15 @@ the number of living people is reported rather than guessed at.
   written. Places that are *details* of another place (a site inside a
   place) do carry their parent across, because RootsMagic does record
   that.
+- **Dates come across in the Gregorian calendar.** RootsMagic keeps no
+  calendar of its own, so a date before 1752 is read as the Gregorian
+  date the researcher wrote. Gramps holds a double-dated year as a Julian
+  date, which is Gramps' own rule for double dates rather than a choice
+  made here.
+- **A date RootsMagic could not read is kept as words.** A literal date
+  the researcher typed, and a Quaker date, both come across as text
+  rather than as a parsed date. The count of the affected dates is in the
+  import report.
 
 ## Layout
 
@@ -162,8 +182,8 @@ rmimport/              the mapping layer
     builders.py        intermediate records → Gramps objects
     mapping.py         the RootsMagic/Gramps vocabulary tables
     rmdate.py          RootsMagic's date vocabulary
-    gramsdate.py       RootsMagic dates → Gramps dates
-    gramsnote.py       RootsMagic markup → Gramps notes
+    grampsdate.py       RootsMagic dates → Gramps dates
+    grampsnote.py       RootsMagic markup → Gramps notes
     handles.py         RootsMagic identity → Gramps handle
     importer.py        the write into the Gramps tree
 rmread/                the read-only RootsMagic reader (vendored, MIT)

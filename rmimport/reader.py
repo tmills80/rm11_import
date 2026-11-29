@@ -56,6 +56,7 @@ from .records import (
     SourceRecord,
     Tree,
 )
+from .rmdate import MOD_OR, MOD_TEXT, parse_date
 
 _log = logging.getLogger(".Rm11Import")
 
@@ -203,7 +204,7 @@ def read_tree(rmtree_path: str | Path) -> Tree:
         fact_types = _load_fact_types(con)
 
         people = _load_people(con, notes)
-        events = _load_events(con, fact_types, notes)
+        events = _load_events(con, fact_types, notes, dropped)
         families = _load_families(con, notes)
         places = _load_places(con, events, notes, dropped)
         sources = _load_sources(con, notes)
@@ -397,7 +398,10 @@ def _load_families_as_child(
 
 
 def _load_events(
-    con: sqlite3.Connection, fact_types: dict[int, str], notes: _Notes
+    con: sqlite3.Connection,
+    fact_types: dict[int, str],
+    notes: _Notes,
+    dropped: dict[str, int],
 ) -> list[EventRecord]:
     """Every event, whoever owns it.
 
@@ -416,6 +420,18 @@ def _load_events(
         note_text = row["Note"] or ""
         if note_text:
             notes.add(OWNER_EVENT, row["EventID"], NOTE_TYPES["EventTable.Note"], note_text)
+
+        date = parse_date(row["Date"] or "", row["SortDate"] or 0)
+        if date.modifier == MOD_TEXT:
+            dropped["dates RootsMagic could not read (kept as text)"] += 1
+        elif date.prefix != "D":
+            # A date of a kind this importer does not know. The date
+            # itself still comes across; what is lost is what the kind
+            # meant, so it is counted rather than hidden.
+            dropped["dates in a form this importer does not recognise"] += 1
+        if date.modifier == MOD_OR:
+            dropped["dates with two conflicting dates (only the first came across)"] += 1
+
         out.append(
             EventRecord(
                 event_id=row["EventID"],
@@ -423,7 +439,7 @@ def _load_events(
                 event_type_name=fact_types.get(
                     row["EventType"], f"Unknown({row['EventType']})"
                 ),
-                date=row["Date"] or "",
+                date=date,
                 sort_date=row["SortDate"] or 0,
                 place_id=row["PlaceID"] or 0,
                 site_id=row["SiteID"] or 0,
@@ -760,7 +776,7 @@ def _load_media(con: sqlite3.Connection) -> list[MediaRecord]:
             url=r["URL"] or "",
             caption=r["Caption"] or "",
             ref_number=r["RefNumber"] or "",
-            date=r["Date"] or "",
+            date=parse_date(r["Date"] or "", r["SortDate"] or 0),
             sort_date=r["SortDate"] or 0,
             description=r["Description"] or "",
         )

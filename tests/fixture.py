@@ -55,6 +55,39 @@ FACT_TYPES: dict[int, str] = {
     999: "Emigrated",
 }
 
+
+#: The ``SortDate`` RootsMagic writes when there is no date at all.
+NO_SORT_DATE = 9223372036854775807
+
+
+def sort_date(
+    year: int,
+    month: int = 0,
+    day: int = 0,
+    stop_year: int = 0,
+    stop_month: int = 0,
+    stop_day: int = 0,
+    flag: int = 12,
+) -> int:
+    """The packed ``SortDate`` value RootsMagic writes for a date.
+
+    RootsMagic does not store ``YYYYMMDD``; it packs the date into a
+    64-bit integer so that dates with modifiers sort correctly. The
+    layout is the one R. Steven Turley described and Tom Holden
+    decoded: the year starts at bit 49, the month at bit 45, the day at
+    bit 39, the second date's day, month and year follow, and the
+    modifier code is in the lowest ten bits.
+    """
+    value = (year + 10000) << 49
+    value |= (month & 0xF) << 45
+    value |= (day & 0x3F) << 39
+    if stop_year:
+        value |= (stop_year + 10000) << 20
+        value |= (stop_month & 0xF) << 16
+        value |= (stop_day & 0x3F) << 10
+    value |= flag
+    return value
+
 SCHEMA = """
 CREATE TABLE ConfigTable (
     RecID INTEGER, RecType INTEGER, Title TEXT,
@@ -261,31 +294,59 @@ def _seed(connection: sqlite3.Connection) -> None:
     cursor.execute(
         "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
         "PlaceID, SiteID, Date, SortDate, IsPrimary, Details, Note) "
-        "VALUES (1, 1, 0, 1, 2, 3, '1 JAN 1900', 19000101, 1, "
+        "VALUES (1, 1, 0, 1, 2, 3, 'D.+19000101..+00000000..', ?, 1, "
         "'Born at home', 'An <i>event</i> note')",
+        (sort_date(1900, 1, 1),),
     )
-    # Event 2: John's occupation, with a fuzzy date.
+    # Event 2: John's occupation, with a range date.
     cursor.execute(
         "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
-        "Date, SortDate, IsPrimary) VALUES (2, 26, 0, 1, 'BET 1920 AND 1930', "
-        "19200000, 0)",
+        "Date, SortDate, IsPrimary) VALUES (2, 26, 0, 1, "
+        "'DR+19200000..+19300000..', ?, 0)",
+        (sort_date(1920, 0, 0, 1930, 0, 0, 15),),
     )
     # Event 3: John's death, before a year.
     cursor.execute(
         "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
-        "Date, SortDate, IsPrimary) VALUES (3, 2, 0, 1, 'BEF 1980', "
-        "19791231, 1)",
+        "Date, SortDate, IsPrimary) VALUES (3, 2, 0, 1, 'DB+19800000..+00000000..', "
+        "?, 1)",
+        (sort_date(1980, 0, 0, 0, 0, 0, 0),),
     )
     # Event 4: the family's marriage — a family-owned event.
     cursor.execute(
         "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
         "Date, SortDate, IsPrimary, PlaceID) "
-        "VALUES (4, 300, 1, 1, '10 JUN 1925', 19250610, 1, 1)",
+        "VALUES (4, 300, 1, 1, 'D.+19250610..+00000000..', ?, 1, 1)",
+        (sort_date(1925, 6, 10),),
     )
     # Event 5: a custom RootsMagic fact type, with no Gramps equivalent.
     cursor.execute(
         "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
-        "Date, SortDate, IsPrimary) VALUES (5, 999, 0, 3, '1955', 19550000, 1)",
+        "Date, SortDate, IsPrimary) VALUES (5, 999, 0, 3, 'D.+19550000..+00000000..', "
+        "?, 1)",
+        (sort_date(1955),),
+    )
+    # Event 6: a date RootsMagic could not read, so it kept the words.
+    cursor.execute(
+        "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+        "Date, SortDate, IsPrimary) VALUES (6, 18, 0, 3, "
+        "'Tthe first Wednesday after the big fire in 1808', ?, 1)",
+        (sort_date(1808),),
+    )
+    # Event 7: no date at all. RootsMagic leaves the column empty and
+    # writes the "no date" value in SortDate, and plenty of real events
+    # are like this — an occupation with no years, say.
+    cursor.execute(
+        "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+        "Date, SortDate, IsPrimary) VALUES (7, 26, 0, 3, '', ?, 0)",
+        (NO_SORT_DATE,),
+    )
+    # Event 8: a double-dated year, the way RootsMagic writes 1675/6.
+    cursor.execute(
+        "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+        "Date, SortDate, IsPrimary) VALUES (8, 18, 0, 3, "
+        "'D.+16750215/.+00000000/.', ?, 1)",
+        (sort_date(1675, 2, 15),),
     )
 
     # --- sources, citations ---------------------------------------------
@@ -317,11 +378,26 @@ def _seed(connection: sqlite3.Connection) -> None:
         "INSERT INTO MultimediaTable (MediaID, MediaType, MediaPath, "
         "MediaFile, URL, Caption, Date, SortDate, Description) "
         "VALUES (1, 1, 'C:/photos/john.jpg', 'john.jpg', '', "
-        "'John Smith', '1900', 19000000, 'A portrait of John')",
+        "'John Smith', 'D.+19000000..+00000000..', ?, 'A portrait of John')",
+        (sort_date(1900),),
     )
     cursor.execute(
         "INSERT INTO MediaLinkTable (LinkID, MediaID, OwnerType, OwnerID, "
         "IsPrimary) VALUES (1, 1, 0, 1, 1)",
+    )
+    # Media 2: a photograph with no date. RootsMagic leaves the date
+    # column empty, and the importer has to carry it across as the
+    # empty date rather than fall over it.
+    cursor.execute(
+        "INSERT INTO MultimediaTable (MediaID, MediaType, MediaPath, "
+        "MediaFile, URL, Caption, Date, SortDate, Description) "
+        "VALUES (2, 1, 'C:/photos/house.jpg', 'house.jpg', '', "
+        "'The old house', '', ?, 'The house the family lived in')",
+        (NO_SORT_DATE,),
+    )
+    cursor.execute(
+        "INSERT INTO MediaLinkTable (LinkID, MediaID, OwnerType, OwnerID, "
+        "IsPrimary) VALUES (2, 2, 0, 2, 1)",
     )
 
     # --- repositories ---------------------------------------------------

@@ -58,6 +58,23 @@ class ImportTestCase(unittest.TestCase):
         self.db.close()
         self._dir.cleanup()
 
+    def event_by_rmid(self, rmid):
+        """The imported event carrying a RootsMagic id."""
+        for handle in self.db.get_event_handles():
+            event = self.db.get_event_from_handle(handle)
+            values = [attr.get_value() for attr in event.get_attribute_list()]
+            if rmid in values:
+                return event
+        return None
+
+    def media_by_path(self, path):
+        """The imported media item with a given path."""
+        for handle in self.db.get_media_handles():
+            media = self.db.get_media_from_handle(handle)
+            if media.get_path() == path:
+                return media
+        return None
+
 
 class TestImportIntoDatabase(ImportTestCase):
     """Everything lands in the tree, and it all points at each other."""
@@ -70,18 +87,18 @@ class TestImportIntoDatabase(ImportTestCase):
     def test_counts(self):
         self.assertEqual(self.db.get_number_of_people(), 4)
         self.assertEqual(self.db.get_number_of_families(), 1)
-        self.assertEqual(self.db.get_number_of_events(), 5)
+        self.assertEqual(self.db.get_number_of_events(), 8)
         # The duplicate place was collapsed into its master.
         self.assertEqual(self.db.get_number_of_places(), 2)
         self.assertEqual(self.db.get_number_of_sources(), 1)
         self.assertEqual(self.db.get_number_of_citations(), 1)
-        self.assertEqual(self.db.get_number_of_media(), 1)
+        self.assertEqual(self.db.get_number_of_media(), 2)
         self.assertEqual(self.db.get_number_of_repositories(), 1)
 
     def test_report_counts(self):
         self.assertEqual(self.info.counts["People"], 4)
         self.assertEqual(self.info.counts["Families"], 1)
-        self.assertEqual(self.info.counts["Events"], 5)
+        self.assertEqual(self.info.counts["Events"], 8)
         self.assertEqual(self.info.counts["Places"], 2)
 
     def test_report_is_shaped_for_the_statistics_dialog(self):
@@ -267,9 +284,28 @@ class TestImportIntoDatabase(ImportTestCase):
             self.assertIsNotNone(self.db.get_note_from_handle(handle))
 
     def test_media_came_across(self):
-        media = self.db.get_media_from_handle(self.db.get_media_handles()[0])
+        media = self.media_by_path("C:/photos/john.jpg")
         self.assertEqual(media.get_path(), "C:/photos/john.jpg")
         self.assertEqual(media.get_mime_type(), "image/jpeg")
+
+    def test_an_event_with_no_date_lands_in_the_tree(self):
+        # RootsMagic records plenty of events with no date at all, and
+        # one of them used to stop the import dead.
+        event = self.event_by_rmid("Event:7")
+        self.assertIsNotNone(event)
+        self.assertTrue(event.get_date_object().is_empty())
+
+    def test_a_double_dated_year_lands_as_a_double_date(self):
+        event = self.event_by_rmid("Event:8")
+        self.assertIsNotNone(event)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 1675)
+        self.assertTrue(date.get_slash())
+
+    def test_a_media_item_with_no_date_lands_in_the_tree(self):
+        media = self.media_by_path("C:/photos/house.jpg")
+        self.assertIsNotNone(media)
+        self.assertTrue(media.get_date_object().is_empty())
 
     def test_the_tree_still_opens(self):
         # The tree is re-read from disk, so this checks that what was

@@ -35,6 +35,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .rmdate import RmDate
+
 #: RootsMagic ``PersonTable.Sex`` values.
 #:
 #: RM stores 0 = male, 1 = female, 2 = unknown. This is the *opposite*
@@ -100,7 +102,8 @@ class EventRecord:
     event_id: int = 0
     event_type: int = 0
     event_type_name: str = ""
-    date: str = ""
+    #: The event's date, parsed from RootsMagic's own date code.
+    date: RmDate = field(default_factory=RmDate)
     sort_date: int = 0
     place_id: int = 0
     #: ``EventTable.SiteID`` — the *place detail* (a site within the
@@ -227,7 +230,8 @@ class MediaRecord:
     url: str = ""
     caption: str = ""
     ref_number: str = ""
-    date: str = ""
+    #: The media item's date, parsed from RootsMagic's own date code.
+    date: RmDate = field(default_factory=RmDate)
     sort_date: int = 0
     description: str = ""
 

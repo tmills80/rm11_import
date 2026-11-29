@@ -243,6 +243,25 @@ class TestEvent(BuilderTestCase):
         self.assertEqual(date.get_year(), 1920)
         self.assertEqual(date.get_stop_year(), 1930)
 
+    def test_an_event_with_no_date_gets_an_empty_date(self):
+        # RootsMagic records plenty of events with no date at all.
+        # Gramps' Date.set() refuses an all-zero value, so the
+        # converter has to leave the empty date alone — and the import
+        # must not fall over it.
+        event = build_event(self.record(self.tree.events, "event_id", 7), self.ctx)
+        date = event.get_date_object()
+        self.assertTrue(date.is_empty())
+
+    def test_a_double_dated_year_keeps_its_slash(self):
+        # RootsMagic writes 1675/6 for a year that runs into the next
+        # one; Gramps holds that as a double date.
+        event = build_event(self.record(self.tree.events, "event_id", 8), self.ctx)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 1675)
+        self.assertEqual(date.get_month(), 2)
+        self.assertEqual(date.get_day(), 15)
+        self.assertTrue(date.get_slash())
+
     def test_place_is_the_site_when_there_is_one(self):
         event = build_event(self.record(self.tree.events, "event_id", 1), self.ctx)
         # The site (place detail) is more specific than the place.
@@ -338,6 +357,18 @@ class TestMedia(BuilderTestCase):
 
         orphan = MediaRecord(media_id=99, media_type=1)
         self.assertIsNone(build_media(orphan, self.ctx))
+
+    def test_a_media_item_with_no_date_gets_an_empty_date(self):
+        media = build_media(
+            self.record(self.tree.media, "media_id", 2),
+            self.ctx,
+        )
+        self.assertTrue(media.get_date_object().is_empty())
+
+    def test_a_media_item_with_a_date_keeps_it(self):
+        media = build_media(self.tree.media[0], self.ctx)
+        date = media.get_date_object()
+        self.assertEqual(date.get_year(), 1900)
 
     def test_rootsmagic_id_is_kept(self):
         media = build_media(self.tree.media[0], self.ctx)

@@ -94,10 +94,13 @@ class TestReadTree(unittest.TestCase):
         self.assertTrue(family.children[0].rel_mother)
 
     def test_events(self):
-        self.assertEqual(len(self.tree.events), 5)
+        self.assertEqual(len(self.tree.events), 8)
         birth = next(e for e in self.tree.events if e.event_id == 1)
         self.assertEqual(birth.event_type_name, "Birth")
-        self.assertEqual(birth.date, "1 JAN 1900")
+        self.assertEqual(birth.date.year, 1900)
+        self.assertEqual(birth.date.month, 1)
+        self.assertEqual(birth.date.day, 1)
+        self.assertEqual(birth.date.text, "1 Jan 1900")
         self.assertEqual(birth.description, "Born at home")
         self.assertTrue(birth.is_primary)
         # OwnerType 0 is a person.
@@ -160,13 +163,22 @@ class TestReadTree(unittest.TestCase):
         self.assertEqual(john.citation_ids, (1,))
 
     def test_media(self):
-        self.assertEqual(len(self.tree.media), 1)
+        self.assertEqual(len(self.tree.media), 2)
         media = self.tree.media[0]
         self.assertEqual(media.media_type, 1)
         self.assertEqual(media.media_path, "C:/photos/john.jpg")
         self.assertEqual(media.media_file, "john.jpg")
         john = next(p for p in self.tree.people if p.person_id == 1)
         self.assertEqual(john.media_ids, (1,))
+
+    def test_a_media_item_with_no_date(self):
+        media = next(m for m in self.tree.media if m.media_id == 2)
+        self.assertEqual(media.media_path, "C:/photos/house.jpg")
+        self.assertTrue(media.date.is_empty)
+
+    def test_an_event_with_no_date(self):
+        event = next(e for e in self.tree.events if e.event_id == 7)
+        self.assertTrue(event.date.is_empty)
 
     def test_repositories(self):
         self.assertEqual(len(self.tree.repositories), 1)

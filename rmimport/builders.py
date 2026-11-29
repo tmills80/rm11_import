@@ -101,7 +101,7 @@ from .records import (
     RepositoryRecord,
     SourceRecord,
 )
-from .rmdate import parse_date
+
 
 #: The attribute type name used to carry a RootsMagic UUID.
 UID_ATTRIBUTE = "_UID"
@@ -384,7 +384,7 @@ def build_event(record: EventRecord, ctx: Context) -> Event:
     if place_handle:
         event.set_place_handle(place_handle)
 
-    event.set_date_object(to_gramps_date(parse_date(record.date, record.sort_date)))
+    event.set_date_object(to_gramps_date(record.date))
 
     for citation_id in record.citation_ids:
         handle = ctx.handles.citation.get(citation_id)
@@ -533,7 +533,7 @@ def build_media(record: MediaRecord, ctx: Context) -> Media | None:
     media.set_path(source)
     media.set_mime_type(mime_for(record.media_type))
     media.set_description(record.description or record.caption or record.media_file)
-    media.set_date_object(to_gramps_date(parse_date(record.date, record.sort_date)))
+    media.set_date_object(to_gramps_date(record.date))
 
     media.add_attribute(_rm_id_attribute("Media", record.media_id))
 

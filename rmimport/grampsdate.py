@@ -30,8 +30,11 @@ from .rmdate import (
     MOD_BEFORE,
     MOD_FROM,
     MOD_NONE,
+    MOD_OR,
     MOD_RANGE,
+    MOD_SPAN,
     MOD_TEXT,
+    MOD_TO,
     QUAL_CALCULATED,
     QUAL_ESTIMATED,
     RmDate,
@@ -44,7 +47,12 @@ MODIFIER_MAP: dict[str, int] = {
     MOD_AFTER: Date.MOD_AFTER,
     MOD_ABOUT: Date.MOD_ABOUT,
     MOD_RANGE: Date.MOD_RANGE,
+    MOD_SPAN: Date.MOD_SPAN,
     MOD_FROM: Date.MOD_FROM,
+    MOD_TO: Date.MOD_TO,
+    # Gramps has no "or": two conflicting dates. The first date is
+    # kept as the value and both are in the text.
+    MOD_OR: Date.MOD_NONE,
     MOD_TEXT: Date.MOD_TEXTONLY,
 }
 
@@ -59,15 +67,18 @@ def to_gramps_date(rm_date: RmDate) -> Date:
     """Build a Gramps :class:`~gramps.gen.lib.date.Date` from an
     :class:`~rmimport.rmdate.RmDate`.
 
-    The researcher's own words are kept in the date's text field, so
-    a date Gramps could not make sense of is still readable in the
-    Gramps UI rather than being lost.
+    RootsMagic stores a date as a code and renders the words from it.
+    That rendering is kept in the date's text field, so a date Gramps
+    could not make sense of is still readable in the Gramps UI rather
+    than being lost.
+
+    This never raises. RootsMagic records dates Gramps cannot hold —
+    a date with no year at all, most of all — and one such date must
+    not bring the import down.
     """
     date = Date()
 
-    if rm_date.modifier == MOD_TEXT and not (
-        rm_date.year or rm_date.month or rm_date.day
-    ):
+    if rm_date.modifier == MOD_TEXT:
         # Nothing but words. Keep them verbatim.
         date.set_as_text(rm_date.text)
         return date
@@ -75,19 +86,39 @@ def to_gramps_date(rm_date: RmDate) -> Date:
     modifier = MODIFIER_MAP.get(rm_date.modifier, Date.MOD_NONE)
     quality = QUALITY_MAP.get(rm_date.quality, Date.QUAL_NONE)
 
+    has_date = bool(rm_date.year or rm_date.month or rm_date.day)
+
+    if not has_date:
+        # RootsMagic recorded no date at all. Gramps' way of saying
+        # that is an empty Date, and its Date.set() will not build one:
+        # the round-trip check behind set() cannot tell a date that is
+        # unknown from a date that was never set, so it raises. The
+        # modifier and the quality are set on their own instead, which
+        # Gramps allows — it can hold a "before" with no date under it.
+        if modifier in (Date.MOD_RANGE, Date.MOD_SPAN):
+            # A range or a span in Gramps carries a second date, and
+            # there is nothing here to put in either end, so the
+            # modifier is left out. The words stay in the text.
+            modifier = Date.MOD_NONE
+        date.set_modifier(modifier)
+        date.set_quality(quality)
+        if rm_date.text:
+            date.set_text_value(rm_date.text)
+        return date
+
     if rm_date.is_compound:
         value = (
             rm_date.day,
             rm_date.month,
             rm_date.year,
-            False,
+            rm_date.double_year,
             rm_date.stop_day,
             rm_date.stop_month,
             rm_date.stop_year,
-            False,
+            rm_date.stop_double_year,
         )
     else:
-        value = (rm_date.day, rm_date.month, rm_date.year, False)
+        value = (rm_date.day, rm_date.month, rm_date.year, rm_date.double_year)
 
     date.set(quality, modifier, Date.CAL_GREGORIAN, value)
 
