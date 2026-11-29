@@ -42,7 +42,7 @@ register(
         "events, places, sources, citations, notes, media and "
         "repositories all come across."
     ),
-    version="1.0.1",
+    version="1.0.2",
     gramps_target_version="6.0",
     status=STABLE,
     fname="Rm11Import.py",

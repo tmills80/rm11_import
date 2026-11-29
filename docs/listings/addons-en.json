@@ -4,7 +4,7 @@
     "i": "im_rm11",
     "t": 3,
     "d": "Import a RootsMagic 11 tree into the open family tree. Reads the RootsMagic database directly, so people, families, events, places, sources, citations, notes, media and repositories all come across.",
-    "v": "1.0.1",
+    "v": "1.0.2",
     "g": "6.0",
     "s": 3,
     "z": "Rm11Import.addon.zip",
