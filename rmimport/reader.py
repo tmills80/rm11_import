@@ -57,6 +57,7 @@ from .records import (
     Tree,
 )
 from .rmdate import MOD_OR, MOD_TEXT, TYPE_QUAKER, TYPE_STANDARD, parse_date
+from .rmfields import CitationDetail, FieldsError, page_from, parse_fields
 
 _log = logging.getLogger(".Rm11Import")
 
@@ -109,6 +110,12 @@ NOTE_TYPES: dict[str, str] = {
     "CitationTable.Comments": "Citation",
     "CitationTable.ActualText": "Source text",
 }
+
+#: The Gramps note type for the notes that carry the rest of what a
+#: RootsMagic citation holds: the label RootsMagic shows for it, the
+#: detail fields its source template asks for, the footnote RootsMagic
+#: renders from them, and its reference number.
+CITATION_CONTENT_NOTE = "Citation"
 
 
 class _Notes:
@@ -208,7 +215,7 @@ def read_tree(rmtree_path: str | Path) -> Tree:
         families = _load_families(con, notes)
         places = _load_places(con, events, notes, dropped)
         sources = _load_sources(con, notes)
-        citations = _load_citations(con, notes)
+        citations = _load_citations(con, notes, dropped)
         media = _load_media(con, dropped)
         repositories = _load_repositories(con, notes, dropped)
 
@@ -739,46 +746,213 @@ def _load_sources(con: sqlite3.Connection, notes: _Notes) -> list[SourceRecord]:
     return out
 
 
-def _load_citations(con: sqlite3.Connection, notes: _Notes) -> list[CitationRecord]:
-    """Every citation."""
-    rows = _fetch(
-        con,
-        "SELECT CitationID, SourceID, RefNumber, ActualText, Comments, "
-        "CitationName, ShortFootnote, Footnote, Bibliography "
-        "FROM CitationTable ORDER BY CitationID",
-    )
+def _load_citations(
+    con: sqlite3.Connection, notes: _Notes, dropped: dict[str, int]
+) -> list[CitationRecord]:
+    """Every citation, and everything it holds.
+
+    A RootsMagic citation carries more than Gramps has a field for:
+    the label RootsMagic shows for it in its own list, the detail
+    fields its source template asks for, the footnote RootsMagic
+    renders from them, and its reference number. All of that goes
+    into notes on the citation, so none of it is lost.
+    """
+    # ``SELECT *`` rather than a named column list: RootsMagic's
+    # citation table has carried different columns over the years, and
+    # a tree with a column this importer does not know about should
+    # still be read.
+    rows = _fetch(con, "SELECT * FROM CitationTable ORDER BY CitationID")
     out: list[CitationRecord] = []
     for row in rows:
-        comments = row["Comments"] or ""
-        actual = row["ActualText"] or ""
+        citation_id = int(_column(row, "CitationID", 0) or 0)
+
+        comments = _text(row, "Comments")
+        actual = _text(row, "ActualText")
+
+        details, unreadable = _citation_details(
+            _column(row, "Fields", None), citation_id, dropped
+        )
+
+        citation_name = _text(row, "CitationName")
+        ref_number = _text(row, "RefNumber")
+        short_footnote = _text(row, "ShortFootnote")
+        footnote = _text(row, "Footnote")
+        bibliography = _text(row, "Bibliography")
+        quality = _text(row, "Quality")
+
+        # The rendered citation goes on first: it is the note that
+        # carries RootsMagic's styling, so it is the one a researcher
+        # meets first.
+        content = _citation_notes(
+            citation_name=citation_name,
+            details=details,
+            ref_number=ref_number,
+            quality=quality,
+            short_footnote=short_footnote,
+            footnote=footnote,
+            bibliography=bibliography,
+            unreadable=unreadable,
+        )
+        for text in content:
+            notes.add(OWNER_CITATION, citation_id, CITATION_CONTENT_NOTE, text)
+
         if comments:
             notes.add(
                 OWNER_CITATION,
-                row["CitationID"],
+                citation_id,
                 NOTE_TYPES["CitationTable.Comments"],
                 comments,
             )
         if actual:
             notes.add(
                 OWNER_CITATION,
-                row["CitationID"],
+                citation_id,
                 NOTE_TYPES["CitationTable.ActualText"],
                 actual,
             )
+
+        # RootsMagic keeps the page in the citation's detail fields.
+        # The Detail Ref# is a different thing, and only stands in for
+        # the page on a tree whose template has no page field at all.
+        page = page_from(details) or ref_number.strip()
+
         out.append(
             CitationRecord(
-                citation_id=row["CitationID"],
-                source_id=row["SourceID"] or 0,
-                ref_number=row["RefNumber"] or "",
+                citation_id=citation_id,
+                source_id=int(_column(row, "SourceID", 0) or 0),
+                ref_number=ref_number,
+                page=page,
                 actual_text=actual,
                 comments=comments,
-                citation_name=row["CitationName"] or "",
-                short_footnote=row["ShortFootnote"] or "",
-                footnote=row["Footnote"] or "",
-                bibliography=row["Bibliography"] or "",
+                citation_name=citation_name,
+                details=details,
+                short_footnote=short_footnote,
+                footnote=footnote,
+                bibliography=bibliography,
+                quality=quality,
+                is_private=bool(_column(row, "IsPrivate", 0)),
             )
         )
     return out
+
+
+def _citation_details(
+    blob, citation_id: int, dropped: dict[str, int]
+) -> tuple[tuple[CitationDetail, ...], str]:
+    """A citation's detail fields, and whatever could not be read.
+
+    A blob this importer cannot parse is content the researcher wrote,
+    so it is counted in the report and the raw text is carried into
+    the citation's note rather than dropped.
+    """
+    try:
+        return parse_fields(blob), ""
+    except FieldsError as exc:
+        _log.warning("citation %s: %s", citation_id, exc)
+        dropped["citations whose detail fields could not be read"] += 1
+        return (), exc.text
+
+
+def _citation_notes(
+    citation_name: str,
+    details: tuple[CitationDetail, ...],
+    ref_number: str,
+    quality: str,
+    short_footnote: str,
+    footnote: str,
+    bibliography: str,
+    unreadable: str,
+) -> tuple[str, ...]:
+    """Everything a RootsMagic citation holds that Gramps has no field for.
+
+    Gramps gives a citation a source and a page. RootsMagic gives it a
+    label, a set of detail fields, the footnote it renders from them
+    and a reference number as well. Each of those goes into a note of
+    its own on the citation, so none of it is lost.
+
+    One RootsMagic string per note, and every note a single line. A
+    Gramps note is one block of text, and a note that sprawls over
+    five labelled lines reads as a dump of the import rather than as
+    the researcher's citation. RootsMagic's own citation strings are
+    single lines; its detail fields are a list of name/value rows, and
+    they are set out here as one row per field, separated by
+    semicolons — which is how the researcher's own Gramps tree holds
+    them.
+
+    The notes come in the order the researcher's own tree holds them:
+    the citation RootsMagic renders first, then the fields it was
+    rendered from, then the rest. The rendered citation is the note
+    that carries RootsMagic's styling, so it is the one a researcher
+    meets first.
+    """
+    notes: list[str] = []
+
+    if footnote:
+        notes.append(f"Footnote: {footnote}")
+    if short_footnote:
+        notes.append(f"Short footnote: {short_footnote}")
+    if bibliography:
+        notes.append(f"Bibliography: {bibliography}")
+
+    fields = _citation_field_row(details)
+    if fields:
+        notes.append(fields)
+
+    if citation_name:
+        notes.append(f"Citation name: {citation_name}")
+    if unreadable:
+        notes.append(f"Detail fields, as RootsMagic wrote them: {unreadable}")
+    if ref_number:
+        notes.append(f"Detail Ref#: {ref_number}")
+    if quality:
+        notes.append(f"Quality: {quality}")
+
+    return tuple(notes)
+
+
+def _citation_field_row(details: tuple[CitationDetail, ...]) -> str:
+    """A citation's detail fields as one line of name/value pairs.
+
+    RootsMagic's detail fields are the rows of a source template: a
+    name the template asks for, and what the researcher put in it.
+    A field with nothing in it is not carried over — there is no
+    value to show, and a row of empties says nothing.
+    """
+    rows: list[str] = []
+    for detail in details:
+        value = detail.value.strip()
+        if not value:
+            continue
+        name = detail.name.strip()
+        rows.append(f"{name}: {value}" if name else value)
+    return "; ".join(rows)
+
+
+def _column(row, key: str, default):
+    """A column's value, or ``default`` when the column is not there.
+
+    RootsMagic's citation table has carried different columns over the
+    years. A tree that lacks one should still be read, rather than have
+    every citation in it dropped on the floor.
+    """
+    try:
+        value = row[key]
+    except IndexError:
+        return default
+    return default if value is None else value
+
+
+def _text(row, key: str) -> str:
+    """A column's text, or an empty string when the column is not there.
+
+    RootsMagic has kept some of its text columns as BLOBs over the
+    years, and text that arrives as bytes has to be decoded before the
+    markup resolver can read it.
+    """
+    value = _column(row, key, "")
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "replace")
+    return str(value)
 
 
 # --- media / repositories ---------------------------------------------------
@@ -1028,12 +1202,6 @@ def _count_orphans(
     fileless_media = [m for m in media if not (m.url or m.media_path)]
     if fileless_media:
         dropped["media with no file path"] = len(fileless_media)
-
-    rendered_citations = [
-        c for c in citations if c.short_footnote or c.footnote or c.bibliography
-    ]
-    if rendered_citations:
-        dropped["citations carrying RootsMagic's own rendered text"] = len(rendered_citations)
 
     # An event owned by a source has no home in Gramps: a Gramps source
     # cannot hold events, and a person or family cannot claim an event

@@ -26,6 +26,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from gramps.gen.lib.styledtexttagtype import StyledTextTagType
 from gramps.gen.user import User
 from gramps.plugins.db.dbapi.sqlite import SQLite
 
@@ -162,27 +163,75 @@ class TestImportIntoDatabase(ImportTestCase):
         self.assertEqual(mother.get_primary_name().get_first_name(), "Mary")
 
     def test_the_citation_points_at_its_source(self):
-        citation = self.db.get_citation_from_handle(
-            self.db.get_citation_handles()[0]
-        )
+        citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])
         source = self.db.get_source_from_handle(citation.get_reference_handle())
         self.assertIsNotNone(source)
         self.assertEqual(source.get_title(), "Bristol Parish Register")
 
     def test_the_citation_is_referenced_by_the_person(self):
-        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
-        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
+        people = [
+            self.db.get_person_from_handle(h) for h in self.db.get_person_handles()
+        ]
+        john = next(
+            p for p in people if p.get_primary_name().get_first_name() == "John"
+        )
         self.assertTrue(john.get_citation_list())
         citation = self.db.get_citation_from_handle(john.get_citation_list()[0])
         self.assertIsNotNone(citation)
+
+    def test_the_citation_carries_its_page(self):
+        citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])
+        # The page is the one RootsMagic holds in the citation's own
+        # detail fields.
+        self.assertEqual(citation.get_page(), "p. 295")
+
+    def test_the_citation_content_landed_in_the_tree(self):
+        citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])
+        notes = [
+            self.db.get_note_from_handle(handle) for handle in citation.get_note_list()
+        ]
+        self.assertTrue(notes)
+        texts = [note.get() for note in notes]
+        self.assertTrue(
+            any("Citation name: Bristol 1851" in text for text in texts), texts
+        )
+        self.assertTrue(any("Page: p. 295" in text for text in texts), texts)
+        self.assertTrue(any("Detail Ref#: folio 12" in text for text in texts), texts)
+        # The researcher's own transcription comes across with its
+        # RootsMagic markup still styled.
+        transcription = next(note for note in notes if "entry text" in note.get())
+        tags = transcription.get_styledtext().get_tags()
+        self.assertEqual(len(tags), 1)
+        self.assertEqual(tags[0].name, StyledTextTagType.BOLD)
+
+    def test_every_citation_note_in_the_tree_is_one_line(self):
+        # The citation's content sits in one note per RootsMagic
+        # string, and each of those is a single line: a note that
+        # sprawls over several labelled lines reads as a dump of the
+        # import rather than as the researcher's citation.
+        citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])
+        for handle in citation.get_note_list():
+            note = self.db.get_note_from_handle(handle)
+            if note.get_type() != "Citation":
+                continue
+            self.assertNotIn("\n", note.get(), note.get())
+
+    def test_the_citation_detail_fields_are_one_line_of_name_value_pairs(self):
+        citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])
+        notes = [
+            self.db.get_note_from_handle(handle) for handle in citation.get_note_list()
+        ]
+        fields = next(note.get() for note in notes if note.get().startswith("Page:"))
+        self.assertEqual(
+            fields,
+            "Page: p. 295; AccessDate: 12 Feb 2012; ItemOfInterest: the parish entry",
+        )
 
     def test_the_source_points_at_its_repository(self):
         source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
         refs = source.get_reporef_list()
         self.assertEqual(len(refs), 1)
-        repository = self.db.get_repository_from_handle(
-            refs[0].get_reference_handle()
-        )
+        repository = self.db.get_repository_from_handle(refs[0].get_reference_handle())
         self.assertIsNotNone(repository)
         self.assertEqual(repository.get_name(), "Bristol Archives")
 
@@ -367,6 +416,32 @@ class TestImportIntoDatabase(ImportTestCase):
             self.assertEqual(reopened.get_number_of_people(), 4)
             self.assertEqual(reopened.get_number_of_families(), 1)
             self.assertEqual(reopened.get_number_of_citations(), 1)
+        finally:
+            reopened.close()
+            self.db = make_tree(self.db_dir)
+
+    def test_the_citation_still_carries_its_content_after_a_reopen(self):
+        # A note is written after the citation that points at it, so
+        # the citation's own note list has to survive being read back
+        # from disk — otherwise the content is in the tree but the
+        # citation does not point at it.
+        self.db.close()
+        reopened = make_tree(self.db_dir)
+        try:
+            citation = reopened.get_citation_from_handle(
+                reopened.get_citation_handles()[0]
+            )
+            self.assertEqual(citation.get_page(), "p. 295")
+            notes = [
+                reopened.get_note_from_handle(handle)
+                for handle in citation.get_note_list()
+            ]
+            self.assertTrue(notes)
+            texts = [note.get() for note in notes]
+            self.assertTrue(
+                any("Citation name: Bristol 1851" in text for text in texts), texts
+            )
+            self.assertTrue(any("Page: p. 295" in text for text in texts), texts)
         finally:
             reopened.close()
             self.db = make_tree(self.db_dir)

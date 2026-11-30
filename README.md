@@ -100,7 +100,7 @@ path, and so on. Nothing is dropped silently.
 | `FamilyTable`, `ChildTable` | Family | A family with two parents is "Married"; one parent is "Unknown". |
 | `PlaceTable` | Place | A place that duplicates its master record is collapsed onto the master. A place *detail* (a site inside a place) becomes a place enclosed by the place it belongs to. |
 | `SourceTable` | Source | The reference number becomes a source attribute. |
-| `CitationTable` | Citation | The reference number becomes the citation's page. |
+| `CitationTable` | Citation | The page is the citation's own page reference, read from its detail fields. Everything else the citation holds — its name, its detail fields, the footnote RootsMagic renders from them, and its reference number — comes across as notes on the citation, one RootsMagic string per note. |
 | Inline notes | Note | RootsMagic's `<b>` and `<i>` markup becomes Gramps style tags, so bold and italic survive. |
 | `MultimediaTable` | Media | The URL is preferred over the file path, and the MIME type follows the RootsMagic media kind. |
 | `AddressTable` | Repository | An address a source points at is the repository that holds it. |
@@ -161,11 +161,27 @@ the number of living people is reported rather than guessed at.
   import carries the path across faithfully; the files do not move
   with it. Point Gramps' media base directory at the RootsMagic media
   folder to find them.
-- **RootsMagic's own rendered citation strings are not imported.**
+- **RootsMagic's own rendered citation strings come across as notes.**
   `ShortFootnote`, `Footnote` and `Bibliography` are the output of
-  applying a source template, and Gramps renders its own footnotes from
-  the citation's fields. The count of the affected citations is in the
-  import report.
+  applying a source template. Gramps renders its own footnotes from the
+  citation's own fields, so the RootsMagic wording is kept in the
+  citation's notes rather than in the Gramps footnote, where it would be
+  rendered a second time. Each RootsMagic string gets a note of its own
+  and each note is a single line: the citation's detail fields come
+  across as one line of `name: value` pairs, separated by semicolons.
+  The rendered citation comes first, because it is the note that carries
+  RootsMagic's bold and italic — the rest of a citation's notes hold no
+  styling at all, RootsMagic having none to give.
+- **A citation's page is recognised by its field name.** RootsMagic
+  keeps the page among the citation's detail fields, and the templates
+  call it "Page" or "Page Number". A template that calls it something
+  else has no page to be read, and the citation's own reference number
+  stands in for it.
+- **A source's own detail fields are not read.** RootsMagic keeps the
+  master source's fields — the author, the publisher, the date — in a
+  blob of the same shape as a citation's. They are not read, so the
+  Gramps source carries the source's name, its reference number and its
+  own text, and not the rest of what RootsMagic holds about it.
 - **A citation attached to a source loses that attachment.** Gramps
   sources cannot own citations. The citation itself still comes across.
 - **RootsMagic's place hierarchy is in the place name, not in a
@@ -202,6 +218,7 @@ rmimport/              the mapping layer
     builders.py        intermediate records → Gramps objects
     mapping.py         the RootsMagic/Gramps vocabulary tables
     rmdate.py          RootsMagic's date vocabulary
+    rmfields.py       RootsMagic's citation detail fields
     grampsdate.py       RootsMagic dates → Gramps dates
     grampsnote.py       RootsMagic markup → Gramps notes
     handles.py         RootsMagic identity → Gramps handle

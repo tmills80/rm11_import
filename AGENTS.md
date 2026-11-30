@@ -52,6 +52,26 @@ hand-built records and no database.
   row (`PlaceType` 0 or 1) it is the canonical record for the name; on
   a place *detail* row (`PlaceType` 2) it is the parent place. Read
   `PlaceType` first.
+- **A citation's page is in its `Fields` blob, not in `RefNumber`.**
+  `RefNumber` is RM's "Detail Ref#" — a reference number for the
+  citation. The page is one of the detail fields in the `Fields` BLOB,
+  which is XML: `<Root><Fields><Field><Name>Page</Name><Value>p.
+  295</Value></Field>…</Fields></Root>`. The templates call the page
+  field "Page" or "Page Number", so match it by name.
+  `rmimport.rmfields` parses the blob; the field values are XML
+  escaped, so a value that holds RootsMagic markup reads back as that
+  markup.
+- **A citation's content is one note per RootsMagic string, and each
+  note is one line.** Gramps gives a citation a source and a page and
+  nothing else, so the rest of what a RootsMagic citation holds arrives
+  as notes. Do not pack it into one note with labels and line breaks: a
+  note that sprawls over five labelled lines reads as a dump of the
+  import rather than as the researcher's citation. The detail fields
+  are a list of name/value rows, and they go out as one line of
+  `name: value` pairs separated by semicolons — which is how the
+  researcher's own Gramps tree holds them. The rendered citation comes
+  first: it is the note that carries RootsMagic's styling, so it is the
+  one a researcher meets first.
 - **RootsMagic's coordinates are fixed point**, scaled by ten million.
   `Latitude` 51,507,400 is 51.5074 degrees north.
 - **`EventTable.OwnerType` is not the global link-table enum.** For

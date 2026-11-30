@@ -359,7 +359,48 @@ class TestCitation(BuilderTestCase):
 
     def test_page(self):
         citation = build_citation(self.tree.citations[0], self.ctx)
-        self.assertEqual(citation.get_page(), "folio 12")
+        # The page is the citation's own page reference, read out of
+        # the RootsMagic detail fields — not the citation's separate
+        # reference number.
+        self.assertEqual(citation.get_page(), "p. 295")
+
+    def test_the_citation_content_reaches_the_citation_as_notes(self):
+        citation = build_citation(self.tree.citations[0], self.ctx)
+        handles = citation.get_note_list()
+        content = [
+            note
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation"
+        ]
+        for note in content:
+            handle = self.handles.note_handle(note.note_type, note.text)
+            self.assertIn(handle, handles)
+        texts = [note.text for note in content]
+        self.assertIn("Citation name: Bristol 1851", texts)
+        self.assertIn("Detail Ref#: folio 12", texts)
+        self.assertIn(
+            "Page: p. 295; AccessDate: 12 Feb 2012; "
+            "ItemOfInterest: the <b>parish</b> entry",
+            texts,
+        )
+
+    def test_the_citation_content_note_keeps_its_styling(self):
+        # The note is built the way every other note is, so the
+        # RootsMagic markup in a detail field keeps its style.
+        content = next(
+            note
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners
+            and note.note_type == "Citation"
+            and note.text.startswith("Page:")
+        )
+        note = build_note(
+            content, self.handles.note_handle(content.note_type, content.text)
+        )
+        self.assertIn("the parish entry", note.get())
+        tags = note.get_styledtext().get_tags()
+        self.assertEqual(len(tags), 1)
+        self.assertEqual(tags[0].name, StyledTextTagType.BOLD)
 
     def test_a_citation_with_no_source_is_refused(self):
         from rmimport.records import CitationRecord

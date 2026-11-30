@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -152,7 +153,65 @@ class TestReadTree(unittest.TestCase):
         citation = self.tree.citations[0]
         self.assertEqual(citation.source_id, 1)
         self.assertEqual(citation.ref_number, "folio 12")
-        self.assertEqual(citation.actual_text, "The entry text")
+        self.assertEqual(citation.actual_text, "The <b>entry</b> text")
+        self.assertEqual(citation.citation_name, "Bristol 1851")
+
+    def test_a_citation_reads_its_detail_fields(self):
+        # RootsMagic keeps a citation's details in a BLOB on the
+        # citation row, as XML.
+        citation = self.tree.citations[0]
+        self.assertEqual(
+            [(detail.name, detail.value) for detail in citation.details],
+            [
+                ("Page", "p. 295"),
+                ("AccessDate", "12 Feb 2012"),
+                ("ItemOfInterest", "the <b>parish</b> entry"),
+            ],
+        )
+
+    def test_the_page_comes_from_the_citation_detail_fields(self):
+        # RootsMagic keeps the page in the detail fields. RefNumber is
+        # the citation's own reference number, which is a different
+        # thing.
+        self.assertEqual(self.tree.citations[0].page, "p. 295")
+
+    def test_each_rootsmagic_string_becomes_a_note_of_its_own(self):
+        # Everything the citation holds that Gramps has no field for
+        # goes into a note on the citation — one RootsMagic string per
+        # note, so that each note is one line the researcher can read.
+        texts = [
+            note.text
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation"
+        ]
+        self.assertIn("Citation name: Bristol 1851", texts)
+        self.assertIn("Short footnote: fn", texts)
+        self.assertIn("Detail Ref#: folio 12", texts)
+        # The detail fields are a list of name/value rows, and they go
+        # out as one row per field on a single line.
+        self.assertIn(
+            "Page: p. 295; AccessDate: 12 Feb 2012; "
+            "ItemOfInterest: the <b>parish</b> entry",
+            texts,
+        )
+
+    def test_every_citation_note_is_one_line(self):
+        # A note that sprawls over several labelled lines reads as a
+        # dump of the import rather than as the researcher's citation.
+        for note in self.tree.notes:
+            if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation":
+                self.assertNotIn("\n", note.text)
+
+    def test_the_rendered_citation_comes_first(self):
+        # The note that carries RootsMagic's styling is the one a
+        # researcher meets first — and the order the researcher's own
+        # Gramps tree holds the citation's notes in.
+        texts = [
+            note.text
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation"
+        ]
+        self.assertEqual(texts[0], "Short footnote: fn")
 
     def test_citation_links_reach_the_event_and_the_person(self):
         birth = next(e for e in self.tree.events if e.event_id == 1)
@@ -212,6 +271,47 @@ class TestReadTree(unittest.TestCase):
         # Every citation in the fixture has an owner, so there should
         # be no orphan citations.
         self.assertNotIn("citations with no owner", self.tree.dropped)
+
+
+class TestUnreadableCitationDetails(unittest.TestCase):
+    """A detail blob the importer cannot read is counted, not lost."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_test_")
+        cls.path = build_rmtree(Path(cls._dir.name) / "fixture.rmtree")
+        connection = sqlite3.connect(cls.path)
+        connection.execute(
+            "UPDATE CitationTable SET Fields = ? WHERE CitationID = 1",
+            ("<Root><Fields><Field>",),
+        )
+        connection.commit()
+        connection.close()
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def test_the_citation_is_counted(self):
+        self.assertEqual(
+            self.tree.dropped["citations whose detail fields could not be read"], 1
+        )
+
+    def test_the_raw_text_is_carried_into_the_citation_note(self):
+        content = next(
+            note
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners
+            and "Detail fields, as RootsMagic wrote them:" in note.text
+        )
+        self.assertIn("<Root><Fields><Field>", content.text)
+
+    def test_the_page_falls_back_to_the_citation_reference_number(self):
+        # With no readable details there is no page to be had, so the
+        # citation's own reference number stands in for it rather than
+        # the citation arriving with nothing.
+        self.assertEqual(self.tree.citations[0].page, "folio 12")
 
 
 class TestReadTreeErrors(unittest.TestCase):

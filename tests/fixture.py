@@ -384,10 +384,28 @@ def _seed(connection: sqlite3.Connection) -> None:
         "Comments, IsPrivate) VALUES (1, 'Bristol Parish Register', "
         "'BPR/1/2', 'The transcribed entry', 'Some comments', 0)",
     )
+    # The citation's detail fields: the page it was taken from, the
+    # date the web page was accessed, and the item in it that was
+    # cited. RootsMagic keeps these in a BLOB on the citation row, as
+    # XML — and escapes what it writes into them, so a field value
+    # holding RootsMagic markup reads back as that markup. The last
+    # value carries it, so the test can show that the citation's
+    # content note keeps its styling the way every other note does.
+    citation_fields = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        "<Root><Fields>"
+        "<Field><Name>Page</Name><Value>p. 295</Value></Field>"
+        "<Field><Name>AccessDate</Name><Value>12 Feb 2012</Value></Field>"
+        "<Field><Name>ItemOfInterest</Name>"
+        "<Value>the &lt;b&gt;parish&lt;/b&gt; entry</Value></Field>"
+        "</Fields></Root>"
+    )
     cursor.execute(
         "INSERT INTO CitationTable (CitationID, OwnerType, SourceID, "
-        "RefNumber, ActualText, Comments, ShortFootnote) "
-        "VALUES (1, 2, 1, 'folio 12', 'The entry text', 'A comment', 'fn')",
+        "RefNumber, ActualText, Comments, CitationName, ShortFootnote, Fields) "
+        "VALUES (1, 2, 1, 'folio 12', 'The <b>entry</b> text', 'A comment', "
+        "'Bristol 1851', 'fn', ?)",
+        (citation_fields,),
     )
     # The citation is attached to John's birth event — the Event bucket
     # of the global link-table enum.

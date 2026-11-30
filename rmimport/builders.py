@@ -493,6 +493,12 @@ def build_citation(record: CitationRecord, ctx: Context) -> Citation | None:
     A Gramps citation must point at a source. A RootsMagic citation
     whose source is missing from the tree cannot become one, so it is
     skipped and counted.
+
+    The page is the citation's own page reference, read out of the
+    RootsMagic detail fields. Everything else the RootsMagic row holds
+    — the researcher's transcription, their comments, the citation's
+    label and detail fields and the footnote RootsMagic renders from
+    them — arrives as notes on the citation.
     """
     source_handle = ctx.handles.source.get(record.source_id)
     if not source_handle:
@@ -502,9 +508,11 @@ def build_citation(record: CitationRecord, ctx: Context) -> Citation | None:
     citation.set_handle(ctx.handles.citation[record.citation_id])
 
     citation.set_reference_handle(source_handle)
-    if record.ref_number:
-        citation.set_page(record.ref_number)
+    if record.page:
+        citation.set_page(record.page)
     citation.set_confidence_level(Citation.CONF_NORMAL)
+    if record.is_private:
+        citation.set_privacy(True)
 
     citation.add_attribute(_rm_src_id_attribute("Citation", record.citation_id))
 

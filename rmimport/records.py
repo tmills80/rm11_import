@@ -36,6 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .rmdate import RmDate
+from .rmfields import CitationDetail
 
 #: RootsMagic ``PersonTable.Sex`` values.
 #:
@@ -204,17 +205,32 @@ class CitationRecord:
 
     citation_id: int = 0
     source_id: int = 0
+    #: RM's "Detail Ref#" — an optional reference number the researcher
+    #: gives to the citation. It is *not* the page: RM keeps the page
+    #: in the citation's detail fields.
     ref_number: str = ""
+    #: The citation's page, read from its detail fields.
+    page: str = ""
     #: The researcher's verbatim transcription of this citation.
     actual_text: str = ""
     comments: str = ""
+    #: The label RootsMagic shows for this citation in its list.
     citation_name: str = ""
-    #: RootsMagic's *rendered* citation string. Gramps renders its own
-    #: from the citation's own fields, so these are carried for the
-    #: record but not used as a Gramps field.
+    #: The citation's own detail fields — the page, the access date,
+    #: the URL and whatever else the source template asks for.
+    details: tuple[CitationDetail, ...] = ()
+    #: RM's own rendered citation strings. RootsMagic builds these by
+    #: applying the source template, so they are a rendering of the
+    #: citation's fields rather than anything the researcher wrote —
+    #: but they are the wording RootsMagic itself would print, and a
+    #: researcher comparing the two trees wants to see them.
     short_footnote: str = ""
     footnote: str = ""
     bibliography: str = ""
+    #: The evidence-quality tag RootsMagic records against the
+    #: citation itself.
+    quality: str = ""
+    is_private: bool = False
     media_ids: tuple[int, ...] = ()
 
 
