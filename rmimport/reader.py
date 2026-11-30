@@ -330,7 +330,8 @@ def _load_names(
         else:
             alts.setdefault(pid, []).append(rec)
     return {
-        pid: (primary.get(pid), tuple(alts.get(pid, ()))) for pid in {r["OwnerID"] for r in rows}
+        pid: (primary.get(pid), tuple(alts.get(pid, ())))
+        for pid in {r["OwnerID"] for r in rows}
     }
 
 
@@ -513,7 +514,9 @@ def _load_family_event_ids(
     return {fid: tuple(ids) for fid, ids in by_fid.items()}
 
 
-def _load_children(con: sqlite3.Connection, fids: list[int]) -> dict[int, tuple[ChildRef, ...]]:
+def _load_children(
+    con: sqlite3.Connection, fids: list[int]
+) -> dict[int, tuple[ChildRef, ...]]:
     """The children of each family, in RootsMagic's sibling order.
 
     ``ChildOrder`` is RM's sibling position, not birth order.
@@ -591,9 +594,7 @@ def _load_places(
     while pending:
         more = _load_place_rows(con, pending)
         rows.update(more)
-        pending = {
-            r["MasterID"] for r in more.values() if r["MasterID"]
-        } - set(rows)
+        pending = {r["MasterID"] for r in more.values() if r["MasterID"]} - set(rows)
 
     # Resolve each place to the one that will actually be imported.
     canonical: dict[int, int] = {}
@@ -621,9 +622,9 @@ def _load_places(
         for e in events
     ]
 
-    keep = {
-        canonical[e.place_id] for e in events if e.place_id
-    } | {canonical[e.site_id] for e in events if e.site_id}
+    keep = {canonical[e.place_id] for e in events if e.place_id} | {
+        canonical[e.site_id] for e in events if e.site_id
+    }
 
     out: list[PlaceRecord] = []
     for place_id in sorted(keep):
@@ -677,6 +678,7 @@ def _same_name(left: str | None, right: str | None) -> bool:
     this compares the same way, loosely enough that "St Louis" and
     "St. Louis" still count as the same name.
     """
+
     def _fold(value: str | None) -> str:
         return " ".join((value or "").casefold().split())
 
@@ -698,9 +700,19 @@ def _load_sources(con: sqlite3.Connection, notes: _Notes) -> list[SourceRecord]:
         comments = row["Comments"] or ""
         actual = row["ActualText"] or ""
         if comments:
-            notes.add(OWNER_SOURCE, row["SourceID"], NOTE_TYPES["SourceTable.Comments"], comments)
+            notes.add(
+                OWNER_SOURCE,
+                row["SourceID"],
+                NOTE_TYPES["SourceTable.Comments"],
+                comments,
+            )
         if actual:
-            notes.add(OWNER_SOURCE, row["SourceID"], NOTE_TYPES["SourceTable.ActualText"], actual)
+            notes.add(
+                OWNER_SOURCE,
+                row["SourceID"],
+                NOTE_TYPES["SourceTable.ActualText"],
+                actual,
+            )
         out.append(
             SourceRecord(
                 source_id=row["SourceID"],
@@ -810,7 +822,10 @@ def _load_repositories(
         note_text = row["Note"] or ""
         if note_text:
             notes.add(
-                OWNER_REPOSITORY, row["AddressID"], NOTE_TYPES["PlaceTable.Note"], note_text
+                OWNER_REPOSITORY,
+                row["AddressID"],
+                NOTE_TYPES["PlaceTable.Note"],
+                note_text,
             )
         out.append(
             RepositoryRecord(
@@ -914,12 +929,15 @@ def _attach_media(
         _replace(s, media_ids=_collect(OWNER_SOURCE, s.source_id)) for s in sources
     ]
     citations[:] = [
-        _replace(c, media_ids=_collect(OWNER_CITATION, c.citation_id)) for c in citations
+        _replace(c, media_ids=_collect(OWNER_CITATION, c.citation_id))
+        for c in citations
     ]
 
 
 def _attach_repository_ids(
-    con: sqlite3.Connection, sources: list[SourceRecord], repositories: list[RepositoryRecord]
+    con: sqlite3.Connection,
+    sources: list[SourceRecord],
+    repositories: list[RepositoryRecord],
 ) -> None:
     """Attach the repository (address) ids each source is held in."""
     rows = _fetch(
@@ -935,7 +953,9 @@ def _attach_repository_ids(
     sources[:] = [
         _replace(
             s,
-            repository_ids=tuple(a for a in by_source.get(s.source_id, ()) if a in known),
+            repository_ids=tuple(
+                a for a in by_source.get(s.source_id, ()) if a in known
+            ),
         )
         for s in sources
     ]
@@ -1004,4 +1024,6 @@ def _count_orphans(
     # owner, and the report says so.
     source_owned = [e for e in events if e.owner_type == EVENT_OWNER_SOURCE]
     if source_owned:
-        dropped["events owned by a source (Gramps has no home for them)"] = len(source_owned)
+        dropped["events owned by a source (Gramps has no home for them)"] = len(
+            source_owned
+        )

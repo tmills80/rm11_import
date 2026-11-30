@@ -87,7 +87,9 @@ class Rm11ImportInfo:
     def info_text(self) -> list:
         """The report, in the shape Gramps' statistics dialog wants."""
         text = [_("RootsMagic 11 import")]
-        table = [[f"{label}:", str(self.counts.get(label, 0))] for label in REPORT_ORDER]
+        table = [
+            [f"{label}:", str(self.counts.get(label, 0))] for label in REPORT_ORDER
+        ]
         text.append(table)
         if self.notes:
             text.append("")
@@ -158,9 +160,10 @@ class Rm11Importer:
         self.db.readonly = False
         self.db.disable_signals()
         try:
-            with self._progress(), DbTxn(
-                _("RootsMagic 11 import"), self.db, batch=True
-            ) as transaction:
+            with (
+                self._progress(),
+                DbTxn(_("RootsMagic 11 import"), self.db, batch=True) as transaction,
+            ):
                 # Repositories and sources first: citations point at
                 # sources, and sources point at repositories.
                 for record in self.tree.repositories:
@@ -231,7 +234,9 @@ class Rm11Importer:
         self.notes = self._report_notes(skipped_citations, skipped_media)
         return Rm11ImportInfo(self.counts, self.notes)
 
-    def _report_notes(self, skipped_citations: int, skipped_media: int) -> dict[str, str]:
+    def _report_notes(
+        self, skipped_citations: int, skipped_media: int
+    ) -> dict[str, str]:
         """The things that did not make it across, said out loud."""
         notes: dict[str, str] = {}
         for label, count in sorted(self.tree.dropped.items()):
@@ -243,7 +248,9 @@ class Rm11Importer:
             notes[_("media with no file path")] = str(skipped_media)
         living = sum(1 for person in self.tree.people if person.living)
         if living:
-            notes[_("people marked living (Gramps has no equivalent flag)")] = str(living)
+            notes[_("people marked living (Gramps has no equivalent flag)")] = str(
+                living
+            )
         return notes
 
     # -- progress ---------------------------------------------------------

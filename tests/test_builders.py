@@ -158,9 +158,7 @@ class TestPerson(BuilderTestCase):
         john = build_person(self.record(self.tree.people, "person_id", 1), self.ctx)
         self.assertEqual(john.get_family_handle_list(), [self.handles.family[1]])
         anne = build_person(self.record(self.tree.people, "person_id", 3), self.ctx)
-        self.assertEqual(
-            anne.get_parent_family_handle_list(), [self.handles.family[1]]
-        )
+        self.assertEqual(anne.get_parent_family_handle_list(), [self.handles.family[1]])
 
     def test_citation_note_and_media(self):
         person = build_person(self.record(self.tree.people, "person_id", 1), self.ctx)
@@ -192,9 +190,7 @@ class TestFamily(BuilderTestCase):
         family = build_family(self.tree.families[0], self.ctx)
         children = family.get_child_ref_list()
         self.assertEqual(len(children), 1)
-        self.assertEqual(
-            children[0].get_reference_handle(), self.handles.person[3]
-        )
+        self.assertEqual(children[0].get_reference_handle(), self.handles.person[3])
         self.assertEqual(children[0].get_father_relation(), ChildRefType.BIRTH)
         self.assertEqual(children[0].get_mother_relation(), ChildRefType.BIRTH)
 

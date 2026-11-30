@@ -109,14 +109,20 @@ class TestImportIntoDatabase(ImportTestCase):
         self.assertIsInstance(report[1], list)
 
     def test_people_are_in_the_tree(self):
-        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
+        people = [
+            self.db.get_person_from_handle(h) for h in self.db.get_person_handles()
+        ]
         names = {p.get_primary_name().get_surname() for p in people}
         self.assertIn("Smith", names)
         self.assertIn("Jones", names)
 
     def test_a_person_carries_their_rootsmagic_uuid(self):
-        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
-        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
+        people = [
+            self.db.get_person_from_handle(h) for h in self.db.get_person_handles()
+        ]
+        john = next(
+            p for p in people if p.get_primary_name().get_first_name() == "John"
+        )
         values = [attr.get_value() for attr in john.get_attribute_list()]
         self.assertIn("RM-UUID-1", values)
 
@@ -134,16 +140,20 @@ class TestImportIntoDatabase(ImportTestCase):
         self.assertIn("Source:1", values)
 
     def test_a_person_references_their_events(self):
-        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
-        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
-        birth = self.db.get_event_from_handle(john.get_birth_ref().get_reference_handle())
+        people = [
+            self.db.get_person_from_handle(h) for h in self.db.get_person_handles()
+        ]
+        john = next(
+            p for p in people if p.get_primary_name().get_first_name() == "John"
+        )
+        birth = self.db.get_event_from_handle(
+            john.get_birth_ref().get_reference_handle()
+        )
         self.assertIsNotNone(birth)
         self.assertEqual(birth.get_type(), birth.type.BIRTH)
 
     def test_the_family_points_at_real_people(self):
-        family = self.db.get_family_from_handle(
-            self.db.get_family_handles()[0]
-        )
+        family = self.db.get_family_from_handle(self.db.get_family_handles()[0])
         father = self.db.get_person_from_handle(family.get_father_handle())
         mother = self.db.get_person_from_handle(family.get_mother_handle())
         self.assertIsNotNone(father)
@@ -212,7 +222,9 @@ class TestImportIntoDatabase(ImportTestCase):
         events = {h: db.get_event_from_handle(h) for h in db.get_event_handles()}
         places = {h: db.get_place_from_handle(h) for h in db.get_place_handles()}
         sources = {h: db.get_source_from_handle(h) for h in db.get_source_handles()}
-        citations = {h: db.get_citation_from_handle(h) for h in db.get_citation_handles()}
+        citations = {
+            h: db.get_citation_from_handle(h) for h in db.get_citation_handles()
+        }
         media = {h: db.get_media_from_handle(h) for h in db.get_media_handles()}
         repositories = {
             h: db.get_repository_from_handle(h) for h in db.get_repository_handles()
@@ -277,8 +289,12 @@ class TestImportIntoDatabase(ImportTestCase):
                 self.assertIn(handle, notes)
 
     def test_a_persons_note_points_at_a_note_that_is_there(self):
-        people = [self.db.get_person_from_handle(h) for h in self.db.get_person_handles()]
-        john = next(p for p in people if p.get_primary_name().get_first_name() == "John")
+        people = [
+            self.db.get_person_from_handle(h) for h in self.db.get_person_handles()
+        ]
+        john = next(
+            p for p in people if p.get_primary_name().get_first_name() == "John"
+        )
         self.assertTrue(john.get_note_list())
         for handle in john.get_note_list():
             self.assertIsNotNone(self.db.get_note_from_handle(handle))

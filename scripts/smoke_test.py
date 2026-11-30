@@ -231,7 +231,9 @@ def check_links(db) -> list[str]:
     for handle in db.get_source_handles():
         source = db.get_source_from_handle(handle)
         for ref in source.get_reporef_list():
-            resolve("repository", db.get_repository_from_handle, ref.get_reference_handle())
+            resolve(
+                "repository", db.get_repository_from_handle, ref.get_reference_handle()
+            )
         for ref in source.get_note_list():
             resolve("note", db.get_note_from_handle, ref)
 
@@ -396,7 +398,9 @@ def main(argv=None) -> int:
             # the addon's doing.
             before_problems = check_links(db)
             if before_problems:
-                print(f"  ({len(before_problems)} dangling reference(s) already in the tree)")
+                print(
+                    f"  ({len(before_problems)} dangling reference(s) already in the tree)"
+                )
 
             print("\nimporting...")
             user = RecordingUser()

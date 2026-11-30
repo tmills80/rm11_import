@@ -158,7 +158,9 @@ def build_package(target: Path) -> Path:
             info.external_attr = (0o755 << 16) | 0x10
             archive.writestr(info, b"")
         for path in files:
-            arcname = str(Path("Rm11Import") / path.relative_to(REPO)).replace("\\", "/")
+            arcname = str(Path("Rm11Import") / path.relative_to(REPO)).replace(
+                "\\", "/"
+            )
             info = zipfile.ZipInfo(arcname)
             info.date_time = FIXED_TIMESTAMP
             info.compress_type = zipfile.ZIP_DEFLATED

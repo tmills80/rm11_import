@@ -237,7 +237,9 @@ def build_person(record: PersonRecord, ctx: Context) -> Person:
 
     person.set_primary_name(build_name(record.primary_name, NameType.BIRTH))
     for alternate in record.alt_names:
-        person.add_alternate_name(build_name(alternate, name_type_for(alternate.name_type)))
+        person.add_alternate_name(
+            build_name(alternate, name_type_for(alternate.name_type))
+        )
 
     person.set_gender(gender_for(record.sex))
     person.set_privacy(record.is_private)
@@ -459,7 +461,9 @@ def build_source(record: SourceRecord, ctx: Context) -> Source:
     source.set_privacy(record.is_private)
 
     if record.ref_number:
-        source.add_attribute(_rm_source_attribute("Identification Number", record.ref_number))
+        source.add_attribute(
+            _rm_source_attribute("Identification Number", record.ref_number)
+        )
     source.add_attribute(_rm_src_id_attribute("Source", record.source_id))
 
     for repository_id in record.repository_ids:

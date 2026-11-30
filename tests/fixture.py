@@ -88,6 +88,7 @@ def sort_date(
     value |= flag
     return value
 
+
 SCHEMA = """
 CREATE TABLE ConfigTable (
     RecID INTEGER, RecType INTEGER, Title TEXT,
@@ -208,8 +209,7 @@ def _seed(connection: sqlite3.Connection) -> None:
     cursor = connection.cursor()
 
     cursor.execute(
-        "INSERT INTO ConfigTable (RecID, RecType, Title, DataRec) "
-        "VALUES (1, 1, '', ?)",
+        "INSERT INTO ConfigTable (RecID, RecType, Title, DataRec) VALUES (1, 1, '', ?)",
         (
             b"<Root><Version>11000</Version><STVersion>700</STVersion>"
             b"<UniqueID>FIXTURE-ROOT</UniqueID><RootPerson>1</RootPerson>"
@@ -219,8 +219,7 @@ def _seed(connection: sqlite3.Connection) -> None:
 
     for fact_id, name in FACT_TYPES.items():
         cursor.execute(
-            "INSERT INTO FactTypeTable (FactTypeID, OwnerType, Name) "
-            "VALUES (?, 0, ?)",
+            "INSERT INTO FactTypeTable (FactTypeID, OwnerType, Name) VALUES (?, 0, ?)",
             (fact_id, name),
         )
 
