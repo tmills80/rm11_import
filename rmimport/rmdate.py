@@ -29,12 +29,13 @@ is 5 April 1891. The layout is the same for every date, and the
 positions mean:
 
 ===  ==================================================================
- 1   ``D`` for a date, ``T`` for a literal the researcher typed that
-     RM could not make sense of, ``Q`` for a Quaker date
+ 1   the type: ``D`` for a standard date, ``Q`` for a Quaker date,
+     ``R`` for a quarter date, ``T`` for a literal the researcher typed
+     that RM could not make sense of
  2   the *directional* modifier — before, after, from, to, between…
  3   ``-`` if the year is BC
  4-7 the year, ``0000`` for "no year"
- 8-9 the month, ``00`` for "no month"
+ 8-9 the month, ``00`` for "no month"; for a quarter date, the quarter
 10-11 the day, ``00`` for "no day"
 12   ``/`` when the year is a double year (1675/6)
 13   the *qualitative* modifier — about, estimated, calculated, and the
@@ -49,8 +50,27 @@ positions mean:
 
 The evidence for this layout is Tom Holden's decoder for RootsMagic
 dates and R. Steven Turley's bit-field description of ``SortDate``,
-both published at https://sqlitetoolsforrootsmagic.com/, cross-checked
-against RootsMagic's own help for the vocabulary the codes stand for.
+both published at https://sqlitetoolsforrootsmagic.com/, and the
+community's reverse-engineered schema at
+https://github.com/RichardOtter/RootsMagic_Database_Design (branch
+``Schema_Version_11``), cross-checked against RootsMagic's own help
+for the vocabulary the codes stand for.
+
+Three kinds of date need more than the layout above says:
+
+``Q``
+    A Quaker date. The month is the *Quaker* month: the Quaker year
+    began in March, so the months run 1 = March to 10 = December, with
+    11 = January and 12 = February falling in the following Gregorian
+    year. RootsMagic works the Gregorian equivalent out for its own
+    sort date, and so does this module.
+
+``R``
+    A quarter date. The month field holds the quarter (1 to 4), not a
+    month.
+
+``.``
+    No date at all: the whole column is one character.
 
 The ``SortDate`` column is a packed 64-bit value that encodes the same
 date for sorting. It is a fallback here, for the rows whose ``Date``
@@ -83,6 +103,27 @@ MONTH_NAMES: tuple[str, ...] = (
     "Nov",
     "Dec",
 )
+
+#: RootsMagic's quarter names, in the order it writes them.
+QUARTER_NAMES: tuple[str, ...] = ("", "Q1", "Q2", "Q3", "Q4")
+
+#: The types of RootsMagic date, from the first character of the code.
+TYPE_STANDARD = "D"
+TYPE_QUAKER = "Q"
+TYPE_QUARTER = "R"
+TYPE_TEXT = "T"
+
+#: The year the Quaker calendar was abandoned in England. RootsMagic
+#: keeps a plain Gregorian date under the "Q" type from this year on,
+#: so the Quaker month arithmetic only applies before it.
+QUAKER_LAST_YEAR = 1752
+
+#: The year a ``SortDate`` holds when the date has a month and a day
+#: but no year.
+NO_YEAR = 6383
+
+#: The length of each month, for checking a day against its month.
+_MONTH_LENGTHS: tuple[int, ...] = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 #: The modifier vocabulary this module produces. These strings are
 #: mapped to Gramps' ``Date.MOD_*`` constants by
@@ -181,12 +222,22 @@ class RmDate:
     Gramps shows beside the parsed date.
 
     ``prefix`` is the kind of code the date was stored as. It is "D"
-    for an ordinary date; anything else is a kind this importer does
-    not know, and the importer counts those rather than hiding them.
+    for an ordinary date, "Q" for a Quaker date and "R" for a quarter
+    date; anything else is a kind this importer does not know, and the
+    importer counts those rather than hiding them.
 
     ``double_year`` and ``stop_double_year`` mark a year that runs
     into the next one — RootsMagic writes 1675/6 — so that the two
     ends of a range can each be a double year.
+
+    ``quarter`` is 1 to 4 for a quarter date. Gramps has no quarter,
+    so only the year of such a date comes across and the quarter
+    stays in the text.
+
+    ``stop_qualifier`` is the word a *second* end of a range carries
+    ("abt ", "est "). A qualifier belongs to the date it sits on, and
+    Gramps holds one qualifier for the whole date, so the word stays
+    in the text and the importer counts it.
     """
 
     year: int = 0
@@ -201,6 +252,8 @@ class RmDate:
     prefix: str = "D"
     double_year: bool = False
     stop_double_year: bool = False
+    quarter: int = 0
+    stop_qualifier: str = ""
 
     @property
     def is_empty(self) -> bool:
@@ -244,6 +297,10 @@ def _render(year: int, month: int, day: int, double_year: bool, bc: bool) -> str
     parts: list[str] = []
     if day:
         parts.append(str(day))
+        if not month:
+            # RootsMagic writes a day whose month it does not have as
+            # "13 ??? 1921".
+            parts.append("???")
     if month:
         parts.append(MONTH_NAMES[month])
     # A BC year is written as a plain number with "BC" after it; the
@@ -259,6 +316,38 @@ def _render(year: int, month: int, day: int, double_year: bool, bc: bool) -> str
     return text
 
 
+def _render_quarter(year: int, quarter: int, bc: bool) -> str:
+    """A quarter date as RootsMagic writes it: "Q1 2014"."""
+    text = f"{QUARTER_NAMES[quarter]} {abs(year)}" if quarter else str(abs(year))
+    if bc:
+        text += " BC"
+    return text
+
+
+def _is_leap_year(year: int) -> bool:
+    """True for a year with a 29th of February."""
+    year = abs(year)
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+
+def _day_in_month(year: int, month: int, day: int) -> int:
+    """The day, if that day exists in that month; otherwise 0.
+
+    RootsMagic records a day whose month it does not have ("13 ???
+    1921"), and Gramps holds that, so a day without a month is kept.
+    A day that does not exist in its month is dropped: a Quaker date
+    can name one, and Gramps refuses such a date outright.
+    """
+    if not day:
+        return 0
+    if not month:
+        return day
+    length = _MONTH_LENGTHS[month - 1]
+    if month == 2 and _is_leap_year(year):
+        length = 29
+    return day if day <= length else 0
+
+
 def _parts(sign: str, year: str, month: str, day: str) -> tuple[int, int, int]:
     """The numbers of one date, with 0 for the parts that are unknown."""
     number = int(year)
@@ -270,9 +359,6 @@ def _parts(sign: str, year: str, month: str, day: str) -> tuple[int, int, int]:
     if not 1 <= month_number <= 12:
         month_number = 0
     if not 1 <= day_number <= 31:
-        day_number = 0
-    if month_number == 0:
-        # A day without a month is not a day.
         day_number = 0
     return number, month_number, day_number
 
@@ -303,20 +389,16 @@ def parse_date(text: str, sort_date: int | None = None) -> RmDate:
         return _from_sort_date(sort_date, original)
 
     kind = original[0].upper()
-    if kind == "T":
+    if kind == TYPE_TEXT:
         # A literal date: RootsMagic could not make sense of what the
         # researcher typed, so it stored the words as they were.
-        return RmDate(modifier=MOD_TEXT, text=original[1:].strip(), prefix="T")
-    if kind == "Q":
-        # A Quaker date: "12da 5mo 1588". RootsMagic keeps the words,
-        # and Gramps has no place to put them, so they stay text.
-        return RmDate(modifier=MOD_TEXT, text=original, prefix="Q")
+        return RmDate(modifier=MOD_TEXT, text=original[1:].strip(), prefix=TYPE_TEXT)
 
     match = _CODE_RE.match(original)
     if not match:
         return RmDate(modifier=MOD_TEXT, text=original, prefix=kind)
 
-    prefix = match.group("kind")
+    prefix = match.group("kind").upper()
     code = match.group("modifier")
     modifier, modifier_word = _DIRECTIONAL.get(code, (MOD_NONE, ""))
 
@@ -340,14 +422,52 @@ def parse_date(text: str, sort_date: int | None = None) -> RmDate:
     double_year_1 = double_year_1 and bool(year_1)
     double_year_2 = double_year_2 and bool(year_2)
 
-    # The qualitative modifier of the first date, and of the second if
-    # the first has none.
+    # The qualitative modifier of each date. A qualifier belongs to the
+    # date it sits on: the first one's is the qualifier of the date as
+    # a whole, the second one's belongs to the second end of a range.
     qualifier_1 = _QUALIFIERS.get(match.group("qual1"), (None, QUAL_NONE, ""))
     qualifier_2 = _QUALIFIERS.get(match.group("qual2"), (None, QUAL_NONE, ""))
 
+    bc_1 = match.group("sign1") == "-"
+    bc_2 = match.group("sign2") == "-"
+
+    if prefix == TYPE_QUAKER:
+        return _quaker_date(
+            prefix,
+            code,
+            modifier,
+            modifier_word,
+            year_1,
+            month_1,
+            day_1,
+            double_year_1,
+            year_2,
+            month_2,
+            day_2,
+            double_year_2,
+            bc_1,
+            bc_2,
+            qualifier_1,
+            qualifier_2,
+        )
+
+    if prefix == TYPE_QUARTER:
+        return _quarter_date(
+            prefix,
+            code,
+            modifier,
+            modifier_word,
+            year_1,
+            month_1,
+            year_2,
+            month_2,
+            bc_1,
+            bc_2,
+            qualifier_1,
+            qualifier_2,
+        )
+
     qualifier_modifier, quality, qualifier_word = qualifier_1
-    if not qualifier_word:
-        qualifier_modifier, quality, qualifier_word = qualifier_2
 
     # A Gramps date holds one modifier. The directional one wins,
     # because it is the one RootsMagic sorts by; the qualitative one
@@ -355,29 +475,181 @@ def parse_date(text: str, sort_date: int | None = None) -> RmDate:
     if modifier == MOD_NONE and qualifier_modifier:
         modifier = qualifier_modifier
 
-    text_out = modifier_word + qualifier_word
-    text_out += _render(
-        year_1, month_1, day_1, double_year_1, match.group("sign1") == "-"
-    )
+    text_out = modifier_word
+    text_out += qualifier_word + _render(year_1, month_1, day_1, double_year_1, bc_1)
     if year_2 or month_2 or day_2:
         text_out += _RANGE_SEPARATORS.get(code, " ")
-        text_out += _render(
-            year_2, month_2, day_2, double_year_2, match.group("sign2") == "-"
+        text_out += qualifier_2[2] + _render(
+            year_2, month_2, day_2, double_year_2, bc_2
         )
 
     return RmDate(
         year=year_1,
         month=month_1,
-        day=day_1,
+        day=_day_in_month(year_1, month_1, day_1),
         modifier=modifier,
         quality=quality,
         text=text_out.strip(),
         stop_year=year_2,
         stop_month=month_2,
-        stop_day=day_2,
+        stop_day=_day_in_month(year_2, month_2, day_2),
         prefix=prefix,
         double_year=double_year_1,
         stop_double_year=double_year_2,
+        stop_qualifier=qualifier_2[2],
+    )
+
+
+def _quaker_to_gregorian(
+    year: int, month: int, day: int, double_year: bool
+) -> tuple[int, int, int]:
+    """The Gregorian date a Quaker date falls on.
+
+    A Quaker year began in March, so the Quaker months run 1 = March
+    through 10 = December, and 11 = January and 12 = February belong to
+    the following Gregorian year. RootsMagic stores the month that way
+    and works the Gregorian equivalent out for its own sort date.
+
+    The Quaker calendar was abandoned in 1752, and from that year on
+    RootsMagic stores an ordinary Gregorian month under the "Q" type.
+
+    A double year runs into the next one, and the year RootsMagic sorts
+    such a date by is the year after -- the same rule it uses for an
+    ordinary double date.
+    """
+    if year >= QUAKER_LAST_YEAR or not 1 <= month <= 12:
+        gregorian_year = year
+        gregorian_month = month
+    elif month <= 10:
+        gregorian_year = year
+        gregorian_month = month + 2
+    else:
+        gregorian_year = year + 1
+        gregorian_month = month - 10
+    if double_year:
+        gregorian_year += 1
+    return gregorian_year, gregorian_month, day
+
+
+def _render_quaker(year: int, month: int, day: int, double_year: bool = False) -> str:
+    """A Quaker date as RootsMagic writes it: "12da 5mo 1588"."""
+    parts: list[str] = []
+    if day:
+        parts.append(f"{day}da")
+    if month:
+        parts.append(f"{month}mo")
+    if year or not parts:
+        year_text = str(abs(year))
+        if double_year:
+            year_text += "/" + _double_year_tail(abs(year))
+        parts.append(year_text)
+    return " ".join(parts)
+
+
+def _quaker_date(
+    prefix,
+    code,
+    modifier,
+    modifier_word,
+    year_1,
+    month_1,
+    day_1,
+    double_year_1,
+    year_2,
+    month_2,
+    day_2,
+    double_year_2,
+    bc_1,
+    bc_2,
+    qualifier_1,
+    qualifier_2,
+) -> RmDate:
+    """A Quaker date, read as the Gregorian date it falls on.
+
+    RootsMagic renders it in the Quaker way -- "12da 5mo 1588" -- and
+    that is what the text carries. The value Gramps gets is the
+    Gregorian date, which is the same date RootsMagic sorts by.
+    """
+    gregorian_year, gregorian_month, gregorian_day = _quaker_to_gregorian(
+        year_1, month_1, day_1, double_year_1
+    )
+    stop_year, stop_month, stop_day = _quaker_to_gregorian(
+        year_2, month_2, day_2, double_year_2
+    )
+
+    qualifier_modifier, quality, qualifier_word = qualifier_1
+    if modifier == MOD_NONE and qualifier_modifier:
+        modifier = qualifier_modifier
+
+    text_out = modifier_word
+    text_out += qualifier_word + _render_quaker(year_1, month_1, day_1, double_year_1)
+    if year_2 or month_2 or day_2:
+        text_out += _RANGE_SEPARATORS.get(code, " ")
+        text_out += qualifier_2[2] + _render_quaker(
+            year_2, month_2, day_2, double_year_2
+        )
+
+    return RmDate(
+        year=gregorian_year,
+        month=gregorian_month,
+        day=_day_in_month(gregorian_year, gregorian_month, gregorian_day),
+        modifier=modifier,
+        quality=quality,
+        text=text_out.strip(),
+        stop_year=stop_year,
+        stop_month=stop_month,
+        stop_day=_day_in_month(stop_year, stop_month, stop_day),
+        prefix=prefix,
+        stop_qualifier=qualifier_2[2],
+    )
+
+
+def _quarter_date(
+    prefix,
+    code,
+    modifier,
+    modifier_word,
+    year_1,
+    month_1,
+    year_2,
+    month_2,
+    bc_1,
+    bc_2,
+    qualifier_1,
+    qualifier_2,
+) -> RmDate:
+    """A quarter date.
+
+    The month field of a quarter date holds the quarter, not a month,
+    so no month is invented for it: the year comes across and the
+    quarter stays in the text.
+    """
+    quarter = month_1 if 1 <= month_1 <= 4 else 0
+    stop_quarter = month_2 if 1 <= month_2 <= 4 else 0
+
+    qualifier_modifier, quality, qualifier_word = qualifier_1
+    if modifier == MOD_NONE and qualifier_modifier:
+        modifier = qualifier_modifier
+
+    text_out = modifier_word
+    text_out += qualifier_word + _render_quarter(year_1, quarter, bc_1)
+    if year_2 or stop_quarter:
+        text_out += _RANGE_SEPARATORS.get(code, " ")
+        text_out += qualifier_2[2] + _render_quarter(year_2, stop_quarter, bc_2)
+
+    return RmDate(
+        year=year_1,
+        month=0,
+        day=0,
+        modifier=modifier,
+        quality=quality,
+        text=text_out.strip(),
+        stop_year=year_2,
+        stop_month=0,
+        stop_day=0,
+        prefix=prefix,
+        quarter=quarter,
+        stop_qualifier=qualifier_2[2],
     )
 
 
@@ -411,8 +683,12 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
         stop_month = 0
     if stop_day == 63:
         stop_day = 0
-    if stop_year == 6383:
+    if stop_year == NO_YEAR:
         stop_year = 0
+    if year == NO_YEAR:
+        # RootsMagic writes 6383 in the year of a date it knows the
+        # month and the day of but not the year of.
+        year = 0
 
     modifier, word = _SORT_DATE_MODIFIERS.get(flag, (MOD_NONE, ""))
     if modifier == MOD_NONE and flag != 12:

@@ -94,7 +94,7 @@ class TestReadTree(unittest.TestCase):
         self.assertTrue(family.children[0].rel_mother)
 
     def test_events(self):
-        self.assertEqual(len(self.tree.events), 8)
+        self.assertEqual(len(self.tree.events), 12)
         birth = next(e for e in self.tree.events if e.event_id == 1)
         self.assertEqual(birth.event_type_name, "Birth")
         self.assertEqual(birth.date.year, 1900)

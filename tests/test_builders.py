@@ -47,6 +47,7 @@ from rmimport.builders import (
     build_repository,
     build_source,
 )
+from rmimport.grampsdate import to_gramps_date
 from rmimport.handles import (
     OWNER_CITATION,
     OWNER_EVENT,
@@ -59,6 +60,7 @@ from rmimport.handles import (
     mint,
 )
 from rmimport.reader import read_tree
+from rmimport.rmdate import RmDate
 
 from .fixture import build_rmtree
 
@@ -258,6 +260,41 @@ class TestEvent(BuilderTestCase):
         self.assertEqual(date.get_day(), 15)
         self.assertTrue(date.get_slash())
 
+    def test_a_quaker_date_becomes_the_gregorian_date_it_falls_on(self):
+        # RootsMagic writes "12da 11mo 1588"; the Quaker year began in
+        # March, so that is 12 January 1589.
+        event = build_event(self.record(self.tree.events, "event_id", 9), self.ctx)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 1589)
+        self.assertEqual(date.get_month(), 1)
+        self.assertEqual(date.get_day(), 12)
+        self.assertEqual(date.get_text(), "12da 11mo 1588")
+
+    def test_a_quarter_date_gets_no_month(self):
+        # Gramps has no quarter, so only the year comes across and the
+        # quarter stays in the text.
+        event = build_event(self.record(self.tree.events, "event_id", 10), self.ctx)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 2014)
+        self.assertEqual(date.get_month(), 0)
+        self.assertEqual(date.get_day(), 0)
+        self.assertEqual(date.get_text(), "Q1 2014")
+
+    def test_a_day_with_no_month_is_kept(self):
+        event = build_event(self.record(self.tree.events, "event_id", 11), self.ctx)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 1921)
+        self.assertEqual(date.get_month(), 0)
+        self.assertEqual(date.get_day(), 13)
+
+    def test_the_second_end_of_a_range_keeps_its_own_qualifier(self):
+        event = build_event(self.record(self.tree.events, "event_id", 12), self.ctx)
+        date = event.get_date_object()
+        self.assertEqual(date.get_modifier(), date.MOD_RANGE)
+        self.assertEqual(date.get_year(), 1859)
+        self.assertEqual(date.get_stop_year(), 1955)
+        self.assertEqual(date.get_text(), "bet 1859 and abt 1955")
+
     def test_place_is_the_site_when_there_is_one(self):
         event = build_event(self.record(self.tree.events, "event_id", 1), self.ctx)
         # The site (place detail) is more specific than the place.
@@ -426,6 +463,31 @@ class TestNote(BuilderTestCase):
         note = build_note(record, handle)
         self.assertEqual(note.handle, handle)
         self.assertIn(handle, self.handles.note.values())
+
+
+class TestDateConversion(unittest.TestCase):
+    """The RootsMagic date → Gramps date conversion, on its own."""
+
+    def test_a_day_that_does_not_exist_does_not_stop_the_import(self):
+        # Gramps refuses 30 February outright. One such date must not
+        # bring the whole import down, so the day is dropped and the
+        # words stay.
+        date = to_gramps_date(RmDate(year=1589, month=2, day=30, text="30 Feb 1589"))
+        self.assertEqual(date.get_year(), 1589)
+        self.assertEqual(date.get_month(), 2)
+        self.assertEqual(date.get_day(), 0)
+        self.assertEqual(date.get_text(), "30 Feb 1589")
+
+    def test_a_quarter_date_gets_the_year_and_nothing_else(self):
+        date = to_gramps_date(RmDate(year=2014, quarter=1, text="Q1 2014"))
+        self.assertEqual(date.get_year(), 2014)
+        self.assertEqual(date.get_month(), 0)
+        self.assertEqual(date.get_day(), 0)
+        self.assertEqual(date.get_text(), "Q1 2014")
+
+    def test_a_date_with_no_year_at_all_is_empty(self):
+        date = to_gramps_date(RmDate())
+        self.assertTrue(date.is_empty())
 
 
 if __name__ == "__main__":

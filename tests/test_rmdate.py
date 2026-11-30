@@ -136,7 +136,9 @@ class TestParseDate(unittest.TestCase):
         parsed = parse_date("D-+18400101..+18500101..")
         self.assertEqual(parsed.modifier, MOD_SPAN)
         self.assertEqual((parsed.year, parsed.month, parsed.day), (1840, 1, 1))
-        self.assertEqual((parsed.stop_year, parsed.stop_month, parsed.stop_day), (1850, 1, 1))
+        self.assertEqual(
+            (parsed.stop_year, parsed.stop_month, parsed.stop_day), (1850, 1, 1)
+        )
         self.assertEqual(parsed.text, "1 Jan 1840 – 1 Jan 1850")
 
     def test_from_and_to_on_their_own(self):
@@ -193,7 +195,8 @@ class TestParseDate(unittest.TestCase):
         self.assertEqual(parsed.text, "the first Wednesday after the big fire in 1808")
         self.assertEqual(parsed.year, 0)
 
-    def test_a_quaker_date_is_kept_as_words(self):
+    def test_a_quaker_date_the_researcher_typed_is_kept_as_words(self):
+        # Not a code at all, so there is nothing to read in it.
         parsed = parse_date("Q12da 5mo 1588")
         self.assertEqual(parsed.modifier, MOD_TEXT)
         self.assertEqual(parsed.text, "Q12da 5mo 1588")
@@ -201,11 +204,109 @@ class TestParseDate(unittest.TestCase):
     def test_a_date_of_an_unknown_kind_is_still_a_date(self):
         # A kind this importer does not know: the numbers still come
         # across, and the prefix is kept so it can be counted.
-        parsed = parse_date("R.+18670200.A+00000000..")
+        parsed = parse_date("X.+18670200.A+00000000..")
         self.assertEqual(parsed.year, 1867)
         self.assertEqual(parsed.month, 2)
-        self.assertEqual(parsed.prefix, "R")
+        self.assertEqual(parsed.prefix, "X")
         self.assertEqual(parsed.modifier, MOD_ABOUT)
+
+    def test_a_quaker_date_is_the_gregorian_date_it_falls_on(self):
+        # "12da 11mo 1588" is 12 January 1589: the Quaker year began
+        # in March, so its eleventh month is January of the next year.
+        parsed = parse_date("Q.+15881112..+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1589, 1, 12))
+        self.assertEqual(parsed.prefix, "Q")
+        self.assertEqual(parsed.text, "12da 11mo 1588")
+
+    def test_a_quaker_month_in_the_same_year(self):
+        # "12da 2mo 1588" is 12 April 1588.
+        parsed = parse_date("Q.+15880212..+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1588, 4, 12))
+
+    def test_a_quaker_december(self):
+        # "31da 10mo 1751" is 31 December 1751.
+        parsed = parse_date("Q.+17511031..+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1751, 12, 31))
+
+    def test_a_quaker_date_after_1752_is_an_ordinary_date(self):
+        # The Quaker calendar was abandoned in 1752, so from then on
+        # RootsMagic stores an ordinary month under the "Q" type.
+        parsed = parse_date("Q.+17520101..+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1752, 1, 1))
+
+    def test_a_double_dated_quaker_year(self):
+        # A double year runs into the next one, and the year
+        # RootsMagic sorts such a date by is the year after.
+        parsed = parse_date("Q.+15880102/.+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1589, 3, 2))
+        self.assertEqual(parsed.text, "2da 1mo 1588/9")
+
+    def test_a_double_dated_quaker_year_in_january(self):
+        parsed = parse_date("Q.+15881102/.+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1590, 1, 2))
+        self.assertEqual(parsed.text, "2da 11mo 1588/9")
+
+    def test_a_quaker_range(self):
+        parsed = parse_date("QR+15881112..+15881201..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1589, 1, 12))
+        self.assertEqual(
+            (parsed.stop_year, parsed.stop_month, parsed.stop_day), (1589, 2, 1)
+        )
+        self.assertEqual(parsed.modifier, MOD_RANGE)
+        self.assertEqual(parsed.text, "bet 12da 11mo 1588 and 1da 12mo 1588")
+
+    def test_a_quaker_date_that_names_a_day_that_does_not_exist(self):
+        # "30da 12mo 1588" would be 30 February 1589, which is not a
+        # date. The day is dropped; the words stay.
+        parsed = parse_date("Q.+15881230..+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1589, 2, 0))
+        self.assertEqual(parsed.text, "30da 12mo 1588")
+
+    def test_a_quarter_date_has_no_month(self):
+        # The month field of a quarter date holds the quarter, so no
+        # month is invented for it.
+        parsed = parse_date("R.+20140100..+00000000..")
+        self.assertEqual(parsed.year, 2014)
+        self.assertEqual(parsed.month, 0)
+        self.assertEqual(parsed.day, 0)
+        self.assertEqual(parsed.quarter, 1)
+        self.assertEqual(parsed.text, "Q1 2014")
+
+    def test_the_fourth_quarter(self):
+        parsed = parse_date("R.+20140400..+00000000..")
+        self.assertEqual(parsed.quarter, 4)
+        self.assertEqual(parsed.text, "Q4 2014")
+
+    def test_a_quarter_range(self):
+        parsed = parse_date("RR+20140100..+20150100..")
+        self.assertEqual(parsed.modifier, MOD_RANGE)
+        self.assertEqual(parsed.quarter, 1)
+        self.assertEqual(parsed.text, "bet Q1 2014 and Q1 2015")
+
+    def test_a_day_with_no_month_is_kept(self):
+        # RootsMagic writes "13 ??? 1921" for a day whose month it does
+        # not have, and Gramps holds that.
+        parsed = parse_date("D.+19210013..+00000000..")
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (1921, 0, 13))
+        self.assertEqual(parsed.text, "13 ??? 1921")
+
+    def test_the_second_end_of_a_range_keeps_its_own_qualifier(self):
+        # "about" belongs to the second date, so it is written with it.
+        parsed = parse_date("DR+18590000..+19550000.A")
+        self.assertEqual(parsed.text, "bet 1859 and abt 1955")
+        self.assertEqual(parsed.stop_qualifier, "abt ")
+
+    def test_the_second_ends_qualifier_is_not_the_whole_dates_quality(self):
+        # Gramps holds one qualifier for a whole date, and the
+        # researcher marked the second end only.
+        parsed = parse_date("DR+18590000..+19550000.E")
+        self.assertEqual(parsed.quality, "none")
+        self.assertEqual(parsed.text, "bet 1859 and est 1955")
+
+    def test_the_first_ends_qualifier_is_the_dates_own(self):
+        parsed = parse_date("DR+18590000.A+19550000..")
+        self.assertEqual(parsed.text, "bet abt 1859 and 1955")
+        self.assertEqual(parsed.stop_qualifier, "")
 
     def test_no_date_at_all(self):
         parsed = parse_date(".")
@@ -234,9 +335,16 @@ class TestParseDate(unittest.TestCase):
         parsed = parse_date("", (1840 + 10000) << 49 | 12)
         self.assertEqual((parsed.year, parsed.month, parsed.day), (1840, 0, 0))
 
+    def test_sort_date_with_no_year(self):
+        # RootsMagic writes 6383 in the year of a date it knows the
+        # month and the day of but not the year of.
+        parsed = parse_date("", 16383 << 49 | (1 << 45) | (13 << 39) | 12)
+        self.assertEqual((parsed.year, parsed.month, parsed.day), (0, 1, 13))
+
     def test_the_date_code_wins_over_the_sort_date(self):
         parsed = parse_date(
-            "D.+18400612..+00000000..", (1900 + 10000) << 49 | (4 << 45) | (1 << 39) | 12
+            "D.+18400612..+00000000..",
+            (1900 + 10000) << 49 | (4 << 45) | (1 << 39) | 12,
         )
         self.assertEqual((parsed.year, parsed.month, parsed.day), (1840, 6, 12))
 

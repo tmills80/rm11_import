@@ -87,7 +87,7 @@ class TestImportIntoDatabase(ImportTestCase):
     def test_counts(self):
         self.assertEqual(self.db.get_number_of_people(), 4)
         self.assertEqual(self.db.get_number_of_families(), 1)
-        self.assertEqual(self.db.get_number_of_events(), 8)
+        self.assertEqual(self.db.get_number_of_events(), 12)
         # The duplicate place was collapsed into its master.
         self.assertEqual(self.db.get_number_of_places(), 2)
         self.assertEqual(self.db.get_number_of_sources(), 1)
@@ -98,7 +98,7 @@ class TestImportIntoDatabase(ImportTestCase):
     def test_report_counts(self):
         self.assertEqual(self.info.counts["People"], 4)
         self.assertEqual(self.info.counts["Families"], 1)
-        self.assertEqual(self.info.counts["Events"], 8)
+        self.assertEqual(self.info.counts["Events"], 12)
         self.assertEqual(self.info.counts["Places"], 2)
 
     def test_report_is_shaped_for_the_statistics_dialog(self):
@@ -317,6 +317,41 @@ class TestImportIntoDatabase(ImportTestCase):
         date = event.get_date_object()
         self.assertEqual(date.get_year(), 1675)
         self.assertTrue(date.get_slash())
+
+    def test_a_quaker_date_lands_as_the_gregorian_date_it_falls_on(self):
+        # RootsMagic writes "12da 11mo 1588", which is 12 January 1589.
+        event = self.event_by_rmid("Event:9")
+        self.assertIsNotNone(event)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 1589)
+        self.assertEqual(date.get_month(), 1)
+        self.assertEqual(date.get_day(), 12)
+
+    def test_a_quarter_date_lands_without_a_month(self):
+        event = self.event_by_rmid("Event:10")
+        self.assertIsNotNone(event)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 2014)
+        self.assertEqual(date.get_month(), 0)
+        self.assertEqual(date.get_text(), "Q1 2014")
+
+    def test_a_day_with_no_month_lands_in_the_tree(self):
+        event = self.event_by_rmid("Event:11")
+        self.assertIsNotNone(event)
+        date = event.get_date_object()
+        self.assertEqual(date.get_year(), 1921)
+        self.assertEqual(date.get_day(), 13)
+
+    def test_the_report_counts_what_gramps_cannot_hold(self):
+        # The quarter of a quarter date and the qualifier on the
+        # second end of a range are both things Gramps has no place
+        # for, so they are counted rather than lost.
+        self.assertEqual(
+            self.info.notes["quarter dates (only the year came across)"], "1"
+        )
+        self.assertEqual(
+            self.info.notes["dates whose second end has its own qualifier"], "1"
+        )
 
     def test_a_media_item_with_no_date_lands_in_the_tree(self):
         media = self.media_by_path("C:/photos/house.jpg")

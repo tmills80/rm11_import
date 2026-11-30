@@ -56,7 +56,7 @@ from .records import (
     SourceRecord,
     Tree,
 )
-from .rmdate import MOD_OR, MOD_TEXT, parse_date
+from .rmdate import MOD_OR, MOD_TEXT, TYPE_QUAKER, TYPE_STANDARD, parse_date
 
 _log = logging.getLogger(".Rm11Import")
 
@@ -209,7 +209,7 @@ def read_tree(rmtree_path: str | Path) -> Tree:
         places = _load_places(con, events, notes, dropped)
         sources = _load_sources(con, notes)
         citations = _load_citations(con, notes)
-        media = _load_media(con)
+        media = _load_media(con, dropped)
         repositories = _load_repositories(con, notes, dropped)
 
         _attach_citations(con, people, families, events, sources, citations)
@@ -420,18 +420,31 @@ def _load_events(
     for row in rows:
         note_text = row["Note"] or ""
         if note_text:
-            notes.add(OWNER_EVENT, row["EventID"], NOTE_TYPES["EventTable.Note"], note_text)
+            notes.add(
+                OWNER_EVENT, row["EventID"], NOTE_TYPES["EventTable.Note"], note_text
+            )
 
         date = parse_date(row["Date"] or "", row["SortDate"] or 0)
         if date.modifier == MOD_TEXT:
             dropped["dates RootsMagic could not read (kept as text)"] += 1
-        elif date.prefix != "D":
+        elif date.quarter:
+            # Gramps has no quarter, so only the year of such a date
+            # comes across; the quarter stays in the text.
+            dropped["quarter dates (only the year came across)"] += 1
+        elif date.prefix not in (TYPE_STANDARD, TYPE_QUAKER):
             # A date of a kind this importer does not know. The date
             # itself still comes across; what is lost is what the kind
             # meant, so it is counted rather than hidden.
             dropped["dates in a form this importer does not recognise"] += 1
         if date.modifier == MOD_OR:
-            dropped["dates with two conflicting dates (only the first came across)"] += 1
+            dropped[
+                "dates with two conflicting dates (only the first came across)"
+            ] += 1
+        if date.stop_qualifier:
+            # The second end of a range can carry a qualifier of its
+            # own, and Gramps holds one qualifier for a whole date. The
+            # word stays in the text, so it is counted rather than lost.
+            dropped["dates whose second end has its own qualifier"] += 1
 
         out.append(
             EventRecord(
@@ -771,7 +784,7 @@ def _load_citations(con: sqlite3.Connection, notes: _Notes) -> list[CitationReco
 # --- media / repositories ---------------------------------------------------
 
 
-def _load_media(con: sqlite3.Connection) -> list[MediaRecord]:
+def _load_media(con: sqlite3.Connection, dropped: dict[str, int]) -> list[MediaRecord]:
     """Every media item."""
     rows = _fetch(
         con,
@@ -779,21 +792,26 @@ def _load_media(con: sqlite3.Connection) -> list[MediaRecord]:
         "RefNumber, Date, SortDate, Description FROM MultimediaTable "
         "ORDER BY MediaID",
     )
-    return [
-        MediaRecord(
-            media_id=r["MediaID"],
-            media_type=r["MediaType"] or 0,
-            media_path=r["MediaPath"] or "",
-            media_file=r["MediaFile"] or "",
-            url=r["URL"] or "",
-            caption=r["Caption"] or "",
-            ref_number=r["RefNumber"] or "",
-            date=parse_date(r["Date"] or "", r["SortDate"] or 0),
-            sort_date=r["SortDate"] or 0,
-            description=r["Description"] or "",
+    out: list[MediaRecord] = []
+    for r in rows:
+        date = parse_date(r["Date"] or "", r["SortDate"] or 0)
+        if date.modifier == MOD_TEXT:
+            dropped["media dates RootsMagic could not read (kept as text)"] += 1
+        out.append(
+            MediaRecord(
+                media_id=r["MediaID"],
+                media_type=r["MediaType"] or 0,
+                media_path=r["MediaPath"] or "",
+                media_file=r["MediaFile"] or "",
+                url=r["URL"] or "",
+                caption=r["Caption"] or "",
+                ref_number=r["RefNumber"] or "",
+                date=date,
+                sort_date=r["SortDate"] or 0,
+                description=r["Description"] or "",
+            )
         )
-        for r in rows
-    ]
+    return out
 
 
 def _load_repositories(

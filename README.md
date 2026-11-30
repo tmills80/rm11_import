@@ -136,6 +136,19 @@ Two dates that RootsMagic holds as alternatives — `or` — keep the first as
 the value and both in the text. The count of the affected dates is in the
 import report.
 
+RootsMagic holds three kinds of date that need more than the layout says,
+and the importer reads all three:
+
+- A **Quaker date** is stored in the Quaker calendar, whose year began in
+  March. `Q.+15881112..+00000000..` is "12da 11mo 1588", which is 12
+  January 1589. The Gramps date is that Gregorian date — the same one
+  RootsMagic sorts by — and the words RootsMagic shows stay in the text.
+- A **quarter date** stores the quarter where a month would be. Gramps has
+  no quarter, so the year comes across and the quarter (`Q1 2014`) stays in
+  the text. The count of these is in the import report.
+- A **day whose month RootsMagic does not have** comes across as a day
+  without a month, the way RootsMagic writes it: "13 ??? 1921".
+
 ### Private and living people
 
 RootsMagic's private flag becomes the Gramps privacy flag. RootsMagic
@@ -167,9 +180,16 @@ the number of living people is reported rather than guessed at.
   date, which is Gramps' own rule for double dates rather than a choice
   made here.
 - **A date RootsMagic could not read is kept as words.** A literal date
-  the researcher typed, and a Quaker date, both come across as text
-  rather than as a parsed date. The count of the affected dates is in the
-  import report.
+  the researcher typed comes across as text rather than as a parsed date.
+  The count of the affected dates is in the import report.
+- **A quarter date loses its quarter.** Gramps has no quarter of the year,
+  so only the year of such a date comes across; the quarter itself is in
+  the date's text. The count of the affected dates is in the import report.
+- **A qualifier on the second end of a range is kept in the text.** A
+  qualifier belongs to the date it sits on — "about 1955" in "bet 1859 and
+  about 1955" — and Gramps holds one qualifier for a whole date, so the
+  word stays in the text. The count of the affected dates is in the import
+  report.
 
 ## Layout
 

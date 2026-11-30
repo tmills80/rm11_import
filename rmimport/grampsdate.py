@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+from gramps.gen.errors import DateError
 from gramps.gen.lib.date import Date
 
 from .rmdate import (
@@ -120,7 +121,22 @@ def to_gramps_date(rm_date: RmDate) -> Date:
     else:
         value = (rm_date.day, rm_date.month, rm_date.year, rm_date.double_year)
 
-    date.set(quality, modifier, Date.CAL_GREGORIAN, value)
+    try:
+        date.set(quality, modifier, Date.CAL_GREGORIAN, value)
+    except DateError:
+        # Gramps refuses a day that does not exist in its month. A
+        # Quaker date can name one, and so can a tree that was edited
+        # by hand, so the day is dropped -- the words stay in the text
+        # -- rather than letting one impossible date stop the import.
+        date = Date()
+        try:
+            date.set(quality, modifier, Date.CAL_GREGORIAN, _without_days(value))
+        except DateError:
+            # Nothing else about this date will fit either. The words
+            # are better than nothing.
+            date = Date()
+            date.set_as_text(rm_date.text)
+            return date
 
     if rm_date.text:
         # The verbatim string. Gramps keeps it beside the parsed date
@@ -128,3 +144,17 @@ def to_gramps_date(rm_date: RmDate) -> Date:
         date.set_text_value(rm_date.text)
 
     return date
+
+
+def _without_days(value: tuple) -> tuple:
+    """The same date value with the days taken out.
+
+    A Gramps date value is ``(day, month, year, slash)`` for a simple
+    date and ``(day, month, year, slash, day, month, year, slash)`` for
+    a range, so the days are the first and the fifth.
+    """
+    parts = list(value)
+    parts[0] = 0
+    if len(parts) > 4:
+        parts[4] = 0
+    return tuple(parts)

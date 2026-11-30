@@ -347,6 +347,36 @@ def _seed(connection: sqlite3.Connection) -> None:
         "'D.+16750215/.+00000000/.', ?, 1)",
         (sort_date(1675, 2, 15),),
     )
+    # Event 9: a Quaker date, "12da 11mo 1588". The Quaker year began
+    # in March, so that is 12 January 1589.
+    cursor.execute(
+        "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+        "Date, SortDate, IsPrimary) VALUES (9, 18, 0, 3, "
+        "'Q.+15881112..+00000000..', ?, 1)",
+        (sort_date(1589, 1, 12),),
+    )
+    # Event 10: a quarter date. The month field holds the quarter, so
+    # no month may be read out of it.
+    cursor.execute(
+        "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+        "Date, SortDate, IsPrimary) VALUES (10, 18, 0, 3, "
+        "'R.+20140100..+00000000..', ?, 1)",
+        (sort_date(2014, 1),),
+    )
+    # Event 11: a day whose month RootsMagic does not have: "13 ??? 1921".
+    cursor.execute(
+        "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+        "Date, SortDate, IsPrimary) VALUES (11, 18, 0, 3, "
+        "'D.+19210013..+00000000..', ?, 1)",
+        (sort_date(1921, 0, 13),),
+    )
+    # Event 12: a range whose second end carries a qualifier of its own.
+    cursor.execute(
+        "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+        "Date, SortDate, IsPrimary) VALUES (12, 18, 0, 3, "
+        "'DR+18590000..+19550000.A', ?, 1)",
+        (sort_date(1859, 0, 0, 1955, 0, 0, 15),),
+    )
 
     # --- sources, citations ---------------------------------------------
     cursor.execute(
