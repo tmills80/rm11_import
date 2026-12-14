@@ -28,8 +28,9 @@ import unittest
 from pathlib import Path
 
 from rmimport.reader import OWNER_CITATION, OWNER_EVENT, OWNER_PERSON, read_tree
+from rmimport.records import REL_BIRTH
 
-from .fixture import build_rmtree
+from .fixture import RELATION_NAMES, build_relation_tree, build_rmtree
 
 
 class TestReadTree(unittest.TestCase):
@@ -91,8 +92,11 @@ class TestReadTree(unittest.TestCase):
         self.assertEqual(family.mother_id, 2)
         self.assertEqual(len(family.children), 1)
         self.assertEqual(family.children[0].child_id, 3)
-        self.assertTrue(family.children[0].rel_father)
-        self.assertTrue(family.children[0].rel_mother)
+        # RootsMagic's relationship codes, carried through as they are.
+        # 0 is Birth — the value it writes for an ordinary biological
+        # child — so the code must not be read as a yes/no.
+        self.assertEqual(family.children[0].rel_father, REL_BIRTH)
+        self.assertEqual(family.children[0].rel_mother, REL_BIRTH)
 
     def test_events(self):
         self.assertEqual(len(self.tree.events), 12)
@@ -312,6 +316,51 @@ class TestUnreadableCitationDetails(unittest.TestCase):
         # citation's own reference number stands in for it rather than
         # the citation arriving with nothing.
         self.assertEqual(self.tree.citations[0].page, "folio 12")
+
+
+class TestRelationCodes(unittest.TestCase):
+    """RootsMagic's parent-child relationship codes, read back."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_test_")
+        cls.path = build_relation_tree(Path(cls._dir.name) / "relations.rmtree")
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def test_every_code_is_carried_through_unchanged(self):
+        # The codes must survive the read as they are: 0 is Birth, and
+        # a code read as a yes/no turns every ordinary biological child
+        # into "no relationship".
+        family = self.tree.families[0]
+        self.assertEqual(len(family.children), len(RELATION_NAMES))
+        for child in family.children:
+            with self.subTest(child=child.child_id):
+                self.assertIn(child.rel_father, RELATION_NAMES)
+                self.assertIn(child.rel_mother, RELATION_NAMES)
+
+    def test_the_codes_are_not_the_same_as_each_other(self):
+        family = self.tree.families[0]
+        fathers = {child.rel_father for child in family.children}
+        mothers = {child.rel_mother for child in family.children}
+        self.assertEqual(fathers, set(RELATION_NAMES))
+        self.assertEqual(mothers, set(RELATION_NAMES))
+
+    def test_a_relation_code_this_importer_does_not_know_is_counted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = build_relation_tree(
+                Path(directory) / "odd.rmtree", codes=[(42, 0)]
+            )
+            tree = read_tree(path)
+        self.assertEqual(
+            tree.dropped[
+                "parent-child relations in a form this importer does not recognise"
+            ],
+            1,
+        )
 
 
 class TestReadTreeErrors(unittest.TestCase):

@@ -97,7 +97,7 @@ path, and so on. Nothing is dropped silently.
 | `PersonTable` | Person | Sex 0/1/2 → male/female/unknown. The RootsMagic UUID is kept as a `_UID` attribute. |
 | `NameTable` | Name | Birth name → primary name; married, alias, immigrant and maiden names become alternate names. |
 | `EventTable` | Event | The RootsMagic fact type becomes a Gramps event type; a fact type of your own becomes a Gramps *custom* event type carrying your wording. |
-| `FamilyTable`, `ChildTable` | Family | A family with two parents is "Married"; one parent is "Unknown". |
+| `FamilyTable`, `ChildTable` | Family | A family with two parents is "Married"; one parent is "Unknown". The child's relationship to each parent comes across too: Birth, Adopted, Step and Foster are Gramps relations of the same name; Related, Guardian and Sealed have no Gramps equivalent and become *custom* relations carrying RootsMagic's own wording. |
 | `PlaceTable` | Place | A place that duplicates its master record is collapsed onto the master. A place *detail* (a site inside a place) becomes a place enclosed by the place it belongs to. |
 | `SourceTable` | Source | The reference number becomes a source attribute. |
 | `CitationTable` | Citation | The page is the citation's own page reference, read from its detail fields. Everything else the citation holds — its name, its detail fields, the footnote RootsMagic renders from them, and its reference number — comes across as notes on the citation, one RootsMagic string per note. |
@@ -206,6 +206,15 @@ the number of living people is reported rather than guessed at.
   about 1955" — and Gramps holds one qualifier for a whole date, so the
   word stays in the text. The count of the affected dates is in the import
   report.
+- **Three of RootsMagic's parent-child relationships have no Gramps
+  equivalent.** RootsMagic can say Related, Guardian or Sealed; Gramps
+  cannot. Those three arrive as Gramps *custom* relations carrying
+  RootsMagic's own wording, rather than as a near-miss built-in type.
+  A relationship code the importer does not recognise at all is counted
+  in the import report and arrives as "Unknown".
+  (`rm2gramps`, the command-line converter, maps those three to
+  "Unknown" instead, so the same tree reads slightly differently in
+  the two tools.)
 
 ## Layout
 

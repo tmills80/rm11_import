@@ -57,7 +57,6 @@ from gramps.gen.lib.address import Address
 from gramps.gen.lib.attribute import Attribute
 from gramps.gen.lib.attrtype import AttributeType
 from gramps.gen.lib.childref import ChildRef
-from gramps.gen.lib.childreftype import ChildRefType
 from gramps.gen.lib.eventref import EventRef
 from gramps.gen.lib.eventroletype import EventRoleType
 from gramps.gen.lib.eventtype import EventType
@@ -88,7 +87,13 @@ from .handles import (
     OWNER_SOURCE,
     Handles,
 )
-from .mapping import event_type_for, gender_for, mime_for, name_type_for
+from .mapping import (
+    child_relation_for,
+    event_type_for,
+    gender_for,
+    mime_for,
+    name_type_for,
+)
 from .records import (
     CitationRecord,
     EventRecord,
@@ -334,15 +339,13 @@ def build_family(record: FamilyRecord, ctx: Context) -> Family:
             continue
         reference = ChildRef()
         reference.set_reference_handle(handle)
-        # RootsMagic records, for each child, whether the father link
-        # and the mother link actually apply. A link that does not
-        # apply is "no relation", not "not biological".
-        reference.set_father_relation(
-            ChildRefType.BIRTH if child.rel_father else ChildRefType.NONE
-        )
-        reference.set_mother_relation(
-            ChildRefType.BIRTH if child.rel_mother else ChildRefType.NONE
-        )
+        # RootsMagic records, for each child, how that child relates to
+        # the family's father and to the family's mother. The codes are
+        # RootsMagic's own — 0 is Birth, which is what it writes for an
+        # ordinary biological child — so they are translated rather than
+        # read as a yes/no.
+        reference.set_father_relation(child_relation_for(child.rel_father))
+        reference.set_mother_relation(child_relation_for(child.rel_mother))
         family.add_child_ref(reference)
 
     for event_id in record.event_ids:

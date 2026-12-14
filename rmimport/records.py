@@ -48,6 +48,42 @@ SEX_MALE = 0
 SEX_FEMALE = 1
 SEX_UNKNOWN = 2
 
+#: RootsMagic ``ChildTable.RelFather`` / ``RelMother`` — how a child
+#: relates to the family's father and to the family's mother.
+#:
+#: RootsMagic's own data definition gives eight values: 0 = Birth,
+#: 1 = Adopted, 2 = Step, 3 = Foster, 4 = Related, 5 = Guardian,
+#: 6 = Sealed, 7 = Unknown.
+#:
+#: The zero is the one that catches people out. RootsMagic writes
+#: **0** for an ordinary biological child — Birth is its first value
+#: and its default — so reading the column as a boolean turns every
+#: ordinary parent-child link into "no relationship", and turns every
+#: adopted child into a biological one. The codes are therefore carried
+#: through as they are, and translated in :mod:`rmimport.mapping`.
+REL_BIRTH = 0
+REL_ADOPTED = 1
+REL_STEP = 2
+REL_FOSTER = 3
+REL_RELATED = 4
+REL_GUARDIAN = 5
+REL_SEALED = 6
+REL_UNKNOWN = 7
+
+#: Every relationship code RootsMagic defines.
+RELATION_CODES: frozenset[int] = frozenset(
+    {
+        REL_BIRTH,
+        REL_ADOPTED,
+        REL_STEP,
+        REL_FOSTER,
+        REL_RELATED,
+        REL_GUARDIAN,
+        REL_SEALED,
+        REL_UNKNOWN,
+    }
+)
+
 
 @dataclass(frozen=True)
 class NameRecord:
@@ -125,9 +161,12 @@ class ChildRef:
 
     child_id: int = 0
     child_order: int = 0
-    #: RM's ``RelFather`` / ``RelMother``: 1 = biological, 0 = not.
-    rel_father: bool = False
-    rel_mother: bool = False
+    #: RM's ``RelFather`` — the child's relationship to the family's
+    #: father, as one of the :data:`RELATION_CODES`.
+    rel_father: int = REL_BIRTH
+    #: RM's ``RelMother`` — the child's relationship to the family's
+    #: mother, as one of the :data:`RELATION_CODES`.
+    rel_mother: int = REL_BIRTH
 
 
 @dataclass(frozen=True)

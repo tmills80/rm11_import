@@ -36,9 +36,21 @@ researcher's own name.
 
 from __future__ import annotations
 
+from gramps.gen.lib.childreftype import ChildRefType
 from gramps.gen.lib.eventtype import EventType
 from gramps.gen.lib.nametype import NameType
 from gramps.gen.lib.person import Person
+
+from .records import (
+    REL_ADOPTED,
+    REL_BIRTH,
+    REL_FOSTER,
+    REL_GUARDIAN,
+    REL_RELATED,
+    REL_SEALED,
+    REL_STEP,
+    REL_UNKNOWN,
+)
 
 #: RootsMagic ``PersonTable.Sex`` → Gramps gender.
 #:
@@ -134,6 +146,43 @@ MEDIA_MIME: dict[int, str] = {
 #: four it defines.
 DEFAULT_MIME = "application/octet-stream"
 
+#: RootsMagic ``ChildTable.RelFather`` / ``RelMother`` → Gramps
+#: ``ChildRefType``.
+#:
+#: RootsMagic gives eight relationship codes, and its own data
+#: definition spells out what each one means: 0 = Birth, 1 = Adopted,
+#: 2 = Step, 3 = Foster, 4 = Related, 5 = Guardian, 6 = Sealed,
+#: 7 = Unknown.
+#:
+#: Gramps has a built-in for five of them. The other three — Related,
+#: Guardian and Sealed — have no Gramps equivalent at all, so they
+#: become Gramps *custom* relations carrying RootsMagic's own wording
+#: rather than a near-miss built-in type. See :func:`child_relation_for`.
+#:
+#: The sibling tool ``rm2gramps`` maps those three to "Unknown"
+#: instead, on the grounds that a wrong relationship type is worse
+#: than an honest "Unknown". Here they are kept apart, because
+#: collapsing Related, Guardian and Sealed into one — and into the same
+#: thing as RootsMagic's own Unknown — loses what the researcher
+#: recorded. Gramps supports a custom relation on a child reference
+#: properly: it is shown by name, and it survives a Gramps XML export
+#: and re-import.
+RELATION_MAP: dict[int, int] = {
+    REL_BIRTH: ChildRefType.BIRTH,
+    REL_ADOPTED: ChildRefType.ADOPTED,
+    REL_STEP: ChildRefType.STEPCHILD,
+    REL_FOSTER: ChildRefType.FOSTER,
+    REL_UNKNOWN: ChildRefType.UNKNOWN,
+}
+
+#: The RootsMagic relationship codes Gramps has no built-in for, and the
+#: wording each one carries.
+RELATION_CUSTOM: dict[int, str] = {
+    REL_RELATED: "Related",
+    REL_GUARDIAN: "Guardian",
+    REL_SEALED: "Sealed",
+}
+
 
 def event_type_for(rm_name: str) -> EventType:
     """The Gramps event type for a RootsMagic fact-type name.
@@ -173,3 +222,28 @@ def gender_for(rm_sex: int) -> int:
 def mime_for(rm_media_type: int) -> str:
     """The MIME type for a RootsMagic media kind."""
     return MEDIA_MIME.get(rm_media_type, DEFAULT_MIME)
+
+
+def child_relation_for(rm_relation: int) -> ChildRefType:
+    """The Gramps child relation for a RootsMagic relationship code.
+
+    A code Gramps has a built-in for becomes that built-in. A code only
+    RootsMagic knows — Related, Guardian, Sealed — becomes a Gramps
+    *custom* relation carrying RootsMagic's own wording, so nothing is
+    lost and nothing is mislabelled.
+
+    A code this importer does not recognise becomes ``UNKNOWN``: the
+    reader counts those, so the import report says how many there were
+    rather than the number quietly differing from what RootsMagic holds.
+    """
+    relation = ChildRefType()
+    builtin = RELATION_MAP.get(rm_relation)
+    if builtin is not None:
+        relation.set(builtin)
+        return relation
+    custom = RELATION_CUSTOM.get(rm_relation)
+    if custom is not None:
+        relation.set((ChildRefType.CUSTOM, custom))
+        return relation
+    relation.set(ChildRefType.UNKNOWN)
+    return relation

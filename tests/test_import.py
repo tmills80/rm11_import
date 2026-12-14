@@ -26,6 +26,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from gramps.gen.lib.childreftype import ChildRefType
 from gramps.gen.lib.styledtexttagtype import StyledTextTagType
 from gramps.gen.user import User
 from gramps.plugins.db.dbapi.sqlite import SQLite
@@ -33,8 +34,18 @@ from gramps.plugins.db.dbapi.sqlite import SQLite
 import Rm11Import
 from rmimport.importer import Rm11Importer
 from rmimport.reader import read_tree
+from rmimport.records import (
+    REL_ADOPTED,
+    REL_BIRTH,
+    REL_FOSTER,
+    REL_GUARDIAN,
+    REL_RELATED,
+    REL_SEALED,
+    REL_STEP,
+    REL_UNKNOWN,
+)
 
-from .fixture import build_rmtree
+from .fixture import RELATION_NAMES, RELATION_PAIRS, build_relation_tree, build_rmtree
 
 
 def make_tree(directory):
@@ -161,6 +172,32 @@ class TestImportIntoDatabase(ImportTestCase):
         self.assertIsNotNone(mother)
         self.assertEqual(father.get_primary_name().get_first_name(), "John")
         self.assertEqual(mother.get_primary_name().get_first_name(), "Mary")
+
+    def test_the_child_is_a_child_of_the_family(self):
+        # The person carries the family in their parent-family list —
+        # the link Gramps uses to show who a person's parents are.
+        people = {
+            self.db.get_person_from_handle(handle)
+            .get_primary_name()
+            .get_first_name(): handle
+            for handle in self.db.get_person_handles()
+        }
+        anne = self.db.get_person_from_handle(people["Anne"])
+        self.assertEqual(
+            anne.get_parent_family_handle_list(),
+            list(self.db.get_family_handles()),
+        )
+
+    def test_the_parent_child_relation_is_a_birth_relation(self):
+        # RootsMagic writes 0 for an ordinary biological child, and it
+        # has to arrive as a birth relation rather than as "no
+        # relationship" — a "no relationship" child is not a child in
+        # Gramps' own birth-child bookkeeping.
+        family = self.db.get_family_from_handle(self.db.get_family_handles()[0])
+        references = family.get_child_ref_list()
+        self.assertEqual(len(references), 1)
+        self.assertEqual(references[0].get_father_relation(), ChildRefType.BIRTH)
+        self.assertEqual(references[0].get_mother_relation(), ChildRefType.BIRTH)
 
     def test_the_citation_points_at_its_source(self):
         citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])
@@ -444,6 +481,118 @@ class TestImportIntoDatabase(ImportTestCase):
             self.assertTrue(any("Page: p. 295" in text for text in texts), texts)
         finally:
             reopened.close()
+            self.db = make_tree(self.db_dir)
+
+
+class TestParentChildRelations(unittest.TestCase):
+    """Every RootsMagic relationship code lands in a real Gramps tree."""
+
+    #: The Gramps relation each RootsMagic code is expected to become.
+    EXPECTED = {
+        REL_BIRTH: ChildRefType.BIRTH,
+        REL_ADOPTED: ChildRefType.ADOPTED,
+        REL_STEP: ChildRefType.STEPCHILD,
+        REL_FOSTER: ChildRefType.FOSTER,
+        REL_UNKNOWN: ChildRefType.UNKNOWN,
+    }
+
+    #: The RootsMagic codes Gramps has no built-in for, and the wording
+    #: each one is expected to keep.
+    EXPECTED_CUSTOM = {
+        REL_RELATED: "Related",
+        REL_GUARDIAN: "Guardian",
+        REL_SEALED: "Sealed",
+    }
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_rel_")
+        self.rmtree_path = build_relation_tree(
+            Path(self._dir.name) / "relations.rmtree"
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.info = Rm11Importer(self.db, read_tree(self.rmtree_path), User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    # -- helpers ---------------------------------------------------------
+
+    def person_handle(self, first_name):
+        """The handle of the imported person with a given first name."""
+        for handle in self.db.get_person_handles():
+            person = self.db.get_person_from_handle(handle)
+            if person.get_primary_name().get_first_name() == first_name:
+                return handle
+        raise AssertionError(f"no imported person called {first_name!r}")
+
+    def child_ref(self, father_code):
+        """The family's child reference for the child of that relation."""
+        family = self.db.get_family_from_handle(self.db.get_family_handles()[0])
+        handle = self.person_handle(f"Child{father_code}")
+        refs = [
+            ref
+            for ref in family.get_child_ref_list()
+            if ref.get_reference_handle() == handle
+        ]
+        self.assertEqual(len(refs), 1)
+        return refs[0]
+
+    def assert_relation(self, relation, code):
+        """The Gramps relation expected for a RootsMagic code."""
+        if code in self.EXPECTED:
+            self.assertEqual(relation, self.EXPECTED[code], relation)
+        else:
+            self.assertTrue(relation.is_custom(), relation)
+            self.assertEqual(relation.string, self.EXPECTED_CUSTOM[code], relation)
+
+    # -- the tests -------------------------------------------------------
+
+    def test_every_relation_code_lands_in_the_tree(self):
+        for code in sorted(RELATION_NAMES):
+            with self.subTest(code=code):
+                reference = self.child_ref(code)
+                self.assert_relation(reference.get_father_relation(), code)
+                self.assert_relation(
+                    reference.get_mother_relation(), RELATION_PAIRS[code]
+                )
+
+    def test_a_birth_child_arrives_as_a_birth_child(self):
+        # The one that matters most: RootsMagic writes 0 for an
+        # ordinary biological child, and it has to arrive as a birth
+        # relation and not as "no relationship".
+        reference = self.child_ref(REL_BIRTH)
+        self.assertEqual(reference.get_father_relation(), ChildRefType.BIRTH)
+        self.assertEqual(reference.get_mother_relation(), ChildRefType.BIRTH)
+
+    def test_an_adopted_child_is_not_a_birth_child(self):
+        reference = self.child_ref(REL_ADOPTED)
+        self.assertEqual(reference.get_father_relation(), ChildRefType.ADOPTED)
+
+    def test_the_child_points_back_at_the_family(self):
+        for code in sorted(RELATION_NAMES):
+            with self.subTest(code=code):
+                person = self.db.get_person_from_handle(
+                    self.person_handle(f"Child{code}")
+                )
+                self.assertEqual(
+                    person.get_parent_family_handle_list(),
+                    list(self.db.get_family_handles()),
+                )
+
+    def test_the_relations_survive_a_reopen(self):
+        # The tree is re-read from disk, so this checks that what was
+        # written is what a later Gramps session would see.
+        self.db.close()
+        self.db = make_tree(self.db_dir)
+        try:
+            for code in sorted(RELATION_NAMES):
+                with self.subTest(code=code):
+                    reference = self.child_ref(code)
+                    self.assert_relation(reference.get_father_relation(), code)
+        finally:
+            self.db.close()
             self.db = make_tree(self.db_dir)
 
 

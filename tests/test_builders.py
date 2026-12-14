@@ -59,7 +59,18 @@ from rmimport.handles import (
     Handles,
     mint,
 )
+from rmimport.mapping import child_relation_for
 from rmimport.reader import read_tree
+from rmimport.records import (
+    REL_ADOPTED,
+    REL_BIRTH,
+    REL_FOSTER,
+    REL_GUARDIAN,
+    REL_RELATED,
+    REL_SEALED,
+    REL_STEP,
+    REL_UNKNOWN,
+)
 from rmimport.rmdate import RmDate
 
 from .fixture import build_rmtree
@@ -195,6 +206,50 @@ class TestFamily(BuilderTestCase):
         self.assertEqual(children[0].get_reference_handle(), self.handles.person[3])
         self.assertEqual(children[0].get_father_relation(), ChildRefType.BIRTH)
         self.assertEqual(children[0].get_mother_relation(), ChildRefType.BIRTH)
+
+    def test_every_rootsmagic_relation_code_reaches_gramps(self):
+        """RootsMagic's relationship codes → Gramps' child relations.
+
+        RootsMagic writes 0 for Birth, so a code read as a yes/no
+        turns every ordinary biological child into "no relationship" —
+        and an adopted child into a biological one.
+        """
+        for code, expected in (
+            (REL_BIRTH, ChildRefType.BIRTH),
+            (REL_ADOPTED, ChildRefType.ADOPTED),
+            (REL_STEP, ChildRefType.STEPCHILD),
+            (REL_FOSTER, ChildRefType.FOSTER),
+            (REL_UNKNOWN, ChildRefType.UNKNOWN),
+        ):
+            with self.subTest(code=code):
+                relation = child_relation_for(code)
+                self.assertEqual(relation, expected)
+
+    def test_a_rootsmagic_relation_gramps_has_no_name_for_keeps_its_wording(self):
+        # Related, Guardian and Sealed have no Gramps equivalent, so
+        # they become custom relations carrying RootsMagic's own words
+        # rather than a near-miss built-in type.
+        for code, wording in (
+            (REL_RELATED, "Related"),
+            (REL_GUARDIAN, "Guardian"),
+            (REL_SEALED, "Sealed"),
+        ):
+            with self.subTest(code=code):
+                relation = child_relation_for(code)
+                self.assertTrue(relation.is_custom())
+                self.assertEqual(relation.string, wording)
+
+    def test_an_unrecognised_relation_code_is_not_guessed_at(self):
+        relation = child_relation_for(99)
+        self.assertEqual(relation, ChildRefType.UNKNOWN)
+
+    def test_the_family_child_refs_carry_the_relation(self):
+        # The relation is on the family's child reference, which is
+        # where Gramps keeps it — not on the person.
+        family = build_family(self.tree.families[0], self.ctx)
+        reference = family.get_child_ref_list()[0]
+        self.assertEqual(reference.get_father_relation(), ChildRefType.BIRTH)
+        self.assertEqual(reference.get_mother_relation(), ChildRefType.BIRTH)
 
     def test_family_event_has_the_family_role(self):
         family = build_family(self.tree.families[0], self.ctx)

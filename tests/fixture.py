@@ -263,10 +263,13 @@ def _seed(connection: sqlite3.Connection) -> None:
         "INSERT INTO FamilyTable (FamilyID, FatherID, MotherID, ChildID, Note) "
         "VALUES (1, 1, 2, 3, 'The family note')",
     )
+    # RelFather and RelMother are RootsMagic's relationship codes, and
+    # 0 is Birth — the value RootsMagic writes for an ordinary
+    # biological child.
     cursor.execute(
         "INSERT INTO ChildTable "
         "(RecID, ChildID, FamilyID, RelFather, RelMother, ChildOrder) "
-        "VALUES (1, 3, 1, 1, 1, 1)",
+        "VALUES (1, 3, 1, 0, 0, 1)",
     )
 
     # --- places ---------------------------------------------------------
@@ -460,3 +463,129 @@ def _seed(connection: sqlite3.Connection) -> None:
         "INSERT INTO AddressLinkTable (LinkID, OwnerType, AddressID, "
         "OwnerID) VALUES (1, 3, 1, 1)",
     )
+
+
+#: RootsMagic ``ChildTable.RelFather`` / ``RelMother`` codes, with the
+#: wording RootsMagic gives each one.
+RELATION_NAMES: dict[int, str] = {
+    0: "Birth",
+    1: "Adopted",
+    2: "Step",
+    3: "Foster",
+    4: "Related",
+    5: "Guardian",
+    6: "Sealed",
+    7: "Unknown",
+}
+
+#: The mother relation code written for each father relation code.
+#:
+#: The first child is the ordinary one — Birth to both parents — and
+#: the rest pair each father code with a different mother code, so that
+#: every code is exercised in both columns and a mapping that mixed the
+#: two up would show.
+RELATION_PAIRS: dict[int, int] = {
+    0: 0,
+    1: 5,
+    2: 6,
+    3: 7,
+    4: 4,
+    5: 1,
+    6: 2,
+    7: 3,
+}
+
+
+def build_relation_tree(
+    path: str | Path, codes: list[tuple[int, int]] | None = None
+) -> Path:
+    """A synthetic RootsMagic database with a child of every relation kind.
+
+    One couple — John Smith and Mary Jones — and one child per
+    RootsMagic relationship code, so that every step of the translation
+    from RootsMagic's relationship vocabulary to Gramps' one is
+    exercised against a real tree and not only in a unit test.
+
+    Parameters
+    ----------
+    path
+        Where to write the file.
+    codes
+        The ``(father code, mother code)`` pairs to write a child for.
+        Defaults to one child for every code RootsMagic defines.
+
+    Returns
+    -------
+    Path
+        The path that was written.
+    """
+    if codes is None:
+        codes = [(code, RELATION_PAIRS[code]) for code in sorted(RELATION_PAIRS)]
+
+    path = Path(path)
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(SCHEMA)
+        _seed_relations(connection, codes)
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+def _seed_relations(
+    connection: sqlite3.Connection, codes: list[tuple[int, int]]
+) -> None:
+    """Fill the database with one child per RootsMagic relationship code."""
+    cursor = connection.cursor()
+
+    cursor.execute(
+        "INSERT INTO ConfigTable (RecID, RecType, Title, DataRec) VALUES (1, 1, '', ?)",
+        (
+            b"<Root><Version>11000</Version><STVersion>700</STVersion>"
+            b"<UniqueID>FIXTURE-ROOT</UniqueID><RootPerson>1</RootPerson>"
+            b"</Root>",
+        ),
+    )
+
+    # The couple.
+    cursor.execute(
+        "INSERT INTO PersonTable (PersonID, UniqueID, Sex, Living, IsPrivate, Note) "
+        "VALUES (1, 'RM-UUID-1', 0, 0, 0, '')",
+    )
+    cursor.execute(
+        "INSERT INTO PersonTable (PersonID, UniqueID, Sex, Living, IsPrivate, Note) "
+        "VALUES (2, 'RM-UUID-2', 1, 0, 0, '')",
+    )
+    cursor.execute(
+        "INSERT INTO NameTable (NameID, OwnerID, Surname, Given, NameType, IsPrimary) "
+        "VALUES (1, 1, 'Smith', 'John', 0, 1)",
+    )
+    cursor.execute(
+        "INSERT INTO NameTable (NameID, OwnerID, Surname, Given, NameType, IsPrimary) "
+        "VALUES (2, 2, 'Jones', 'Mary', 0, 1)",
+    )
+    cursor.execute(
+        "INSERT INTO FamilyTable (FamilyID, FatherID, MotherID, ChildID, Note) "
+        "VALUES (1, 1, 2, 3, '')",
+    )
+
+    # One child per relationship code. The child's name carries the
+    # father relation code, so a test can find the child it means.
+    for index, (father_code, mother_code) in enumerate(codes):
+        child_id = 3 + index
+        cursor.execute(
+            "INSERT INTO PersonTable (PersonID, UniqueID, Sex, Living, IsPrivate, "
+            "Note) VALUES (?, ?, 2, 0, 0, '')",
+            (child_id, f"RM-UUID-{child_id}"),
+        )
+        cursor.execute(
+            "INSERT INTO NameTable (NameID, OwnerID, Surname, Given, NameType, "
+            "IsPrimary) VALUES (?, ?, 'Smith', ?, 0, 1)",
+            (child_id, child_id, f"Child{father_code}"),
+        )
+        cursor.execute(
+            "INSERT INTO ChildTable (RecID, ChildID, FamilyID, RelFather, "
+            "RelMother, ChildOrder) VALUES (?, ?, 1, ?, ?, ?)",
+            (index + 1, child_id, father_code, mother_code, index + 1),
+        )

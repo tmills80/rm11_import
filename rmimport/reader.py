@@ -43,6 +43,7 @@ from rmread import open_database
 from rmread.linktables import media_owner_map, walk_citation_links
 
 from .records import (
+    RELATION_CODES,
     ChildRef,
     CitationRecord,
     EventRecord,
@@ -212,7 +213,7 @@ def read_tree(rmtree_path: str | Path) -> Tree:
 
         people = _load_people(con, notes)
         events = _load_events(con, fact_types, notes, dropped)
-        families = _load_families(con, notes)
+        families = _load_families(con, notes, dropped)
         places = _load_places(con, events, notes, dropped)
         sources = _load_sources(con, notes)
         citations = _load_citations(con, notes, dropped)
@@ -477,7 +478,9 @@ def _load_events(
 # --- families --------------------------------------------------------------
 
 
-def _load_families(con: sqlite3.Connection, notes: _Notes) -> list[FamilyRecord]:
+def _load_families(
+    con: sqlite3.Connection, notes: _Notes, dropped: dict[str, int]
+) -> list[FamilyRecord]:
     """Every family, with its children."""
     rows = _fetch(
         con,
@@ -487,7 +490,7 @@ def _load_families(con: sqlite3.Connection, notes: _Notes) -> list[FamilyRecord]
         return []
 
     fids = [r["FamilyID"] for r in rows]
-    children_by_fid = _load_children(con, fids)
+    children_by_fid = _load_children(con, fids, dropped)
     events_by_fid = _load_family_event_ids(con, fids)
 
     out: list[FamilyRecord] = []
@@ -535,11 +538,17 @@ def _load_family_event_ids(
 
 
 def _load_children(
-    con: sqlite3.Connection, fids: list[int]
+    con: sqlite3.Connection, fids: list[int], dropped: dict[str, int]
 ) -> dict[int, tuple[ChildRef, ...]]:
     """The children of each family, in RootsMagic's sibling order.
 
     ``ChildOrder`` is RM's sibling position, not birth order.
+
+    ``RelFather`` and ``RelMother`` are RootsMagic's relationship
+    codes — 0 = Birth, 1 = Adopted and so on — and they are carried
+    through as they are. A code this importer does not recognise is
+    counted, so that the import report says how many there were rather
+    than the number quietly differing from what RootsMagic holds.
     """
     if not fids:
         return {}
@@ -553,12 +562,22 @@ def _load_children(
     )
     by_fid: dict[int, list[ChildRef]] = defaultdict(list)
     for row in rows:
+        # A relation RootsMagic left empty is its own default, Birth:
+        # Birth is the first code and the one it writes for an
+        # ordinary biological child.
+        rel_father = row["RelFather"] or 0
+        rel_mother = row["RelMother"] or 0
+        for code in (rel_father, rel_mother):
+            if code not in RELATION_CODES:
+                dropped[
+                    "parent-child relations in a form this importer does not recognise"
+                ] += 1
         by_fid[row["FamilyID"]].append(
             ChildRef(
                 child_id=row["ChildID"] or 0,
                 child_order=row["ChildOrder"] or 0,
-                rel_father=bool(row["RelFather"]),
-                rel_mother=bool(row["RelMother"]),
+                rel_father=rel_father,
+                rel_mother=rel_mother,
             )
         )
     return {fid: tuple(items) for fid, items in by_fid.items()}

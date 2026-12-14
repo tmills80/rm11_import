@@ -74,6 +74,17 @@ hand-built records and no database.
   one a researcher meets first.
 - **RootsMagic's coordinates are fixed point**, scaled by ten million.
   `Latitude` 51,507,400 is 51.5074 degrees north.
+- **`ChildTable.RelFather` / `RelMother` are relationship codes, and 0
+  is Birth.** RootsMagic's own lookup is 0 = Birth, 1 = Adopted,
+  2 = Step, 3 = Foster, 4 = Related, 5 = Guardian, 6 = Sealed,
+  7 = Unknown. Read as a boolean, 0 (Birth) becomes "no relationship"
+  and 1 (Adopted) becomes a biological child. The codes are carried
+  through as they are and translated in `rmimport.mapping`.
+  Related, Guardian and Sealed have no Gramps equivalent and become
+  Gramps *custom* relations carrying RootsMagic's wording — a
+  deliberate choice over rm2gramps, which maps all three to "Unknown",
+  because collapsing three distinct research statements into one loses
+  what the researcher said.
 - **`EventTable.OwnerType` is not the global link-table enum.** For
   events it is 0 = person, 1 = family, 2 = source. For the
   `*LinkTable`s it is 0 = person, 1 = family, 2 = event, 3 = source,

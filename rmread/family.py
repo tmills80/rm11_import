@@ -45,8 +45,9 @@ class ChildRef:
 
     child_id: int
     child_name: str
-    rel_father: int                   # 1 = biological, 0 = not, etc. (RM-specific)
-    rel_mother: int
+    rel_father: int                   # RM's own lookup: 0 = Birth, 1 = Adopted,
+    rel_mother: int                   # 2 = Step, 3 = Foster, 4 = Related,
+                                      # 5 = Guardian, 6 = Sealed, 7 = Unknown
     child_order: int
 
 
