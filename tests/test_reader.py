@@ -64,8 +64,27 @@ class TestReadTree(unittest.TestCase):
     def test_alternate_names(self):
         mary = next(p for p in self.tree.people if p.person_id == 2)
         self.assertEqual(len(mary.alt_names), 1)
-        self.assertEqual(mary.alt_names[0].name_type, 1)
+        # RootsMagic records a married name as an "unspecified" kind
+        # that is not the primary one, so the name's kind says nothing
+        # about which row is the primary.
+        self.assertEqual(mary.alt_names[0].name_type, 0)
         self.assertEqual(mary.alt_names[0].surname, "Smith")
+
+    def test_a_second_unspecified_name_is_kept_as_an_alternate(self):
+        # A person with two NameType=0 rows has a primary name and an
+        # alternate one. Taking NameType 0 to mean "primary" loses the
+        # second one.
+        mary = next(p for p in self.tree.people if p.person_id == 2)
+        self.assertEqual(mary.primary_name.surname, "Jones")
+        self.assertEqual([n.surname for n in mary.alt_names], ["Smith"])
+
+    def test_the_primary_name_is_the_one_rootsmagic_flags(self):
+        # IsPrimary says which row is the primary; NameType does not.
+        john = next(p for p in self.tree.people if p.person_id == 1)
+        self.assertTrue(john.primary_name.is_primary)
+        anne = next(p for p in self.tree.people if p.person_id == 3)
+        self.assertTrue(anne.primary_name.is_primary)
+        self.assertFalse(anne.alt_names[0].is_primary)
 
     def test_person_events(self):
         john = next(p for p in self.tree.people if p.person_id == 1)

@@ -66,16 +66,35 @@ SEX_MAP: dict[int, int] = {
 
 #: RootsMagic ``NameTable.NameType`` → Gramps ``NameType``.
 #:
-#: RM: 0 = birth/primary, 1 = married, 2 = alias, 3 = immigrant,
-#: 4 = maiden. Gramps has no "Maiden Name" — a maiden name is a
-#: married name in Gramps — so 4 maps to ``NameType.MARRIED`` and 3
-#: (immigrant) has no Gramps equivalent and becomes "Also Known As".
+#: RM's own lookup gives the name's *kind*: 0 = unspecified, 1 = AKA,
+#: 2 = Birth, 3 = Immigrant, 4 = Maiden, 5 = Married, 6 = Nickname,
+#: 7 = Other Spelling.
+#:
+#: ``NameType`` says what kind of name a row is, and nothing about
+#: which row is the person's primary name — that is
+#: ``NameTable.IsPrimary``, and the reader picks the primary by it.
+#: The two are separate facts in RootsMagic and reading one as the
+#: other loses names.
+#:
+#: Gramps' vocabulary is Unknown / Custom / "Also Known As" / "Birth
+#: Name" / "Married Name" / "Other Name". A kind with no exact
+#: counterpart becomes "Also Known As", which is a standard Gramps type
+#: and says honestly "this is another name for the same person".
+#:
+#: A maiden name is the name a person had before marriage, so it is a
+#: birth name and not a married one — Gramps' "Married Name" is the
+#: name a person took at marriage, which is the other end of it.
 NAME_TYPE_MAP: dict[int, int] = {
-    0: NameType.BIRTH,
-    1: NameType.MARRIED,
-    2: NameType.AKA,
-    3: NameType.AKA,
-    4: NameType.MARRIED,
+    0: NameType.AKA,       # unspecified
+    1: NameType.AKA,       # AKA
+    2: NameType.BIRTH,     # birth
+    3: NameType.AKA,       # immigrant
+    4: NameType.BIRTH,     # maiden - the name a person had before
+                           # marriage, which is a birth name
+    5: NameType.MARRIED,   # married
+    6: NameType.AKA,       # nickname - Gramps keeps a nickname on the
+                           # name itself, and has no nickname name type
+    7: NameType.AKA,       # other spelling
 }
 
 #: RootsMagic fact-type name (lower case) → Gramps ``EventType``.

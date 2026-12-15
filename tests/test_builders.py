@@ -59,7 +59,7 @@ from rmimport.handles import (
     Handles,
     mint,
 )
-from rmimport.mapping import child_relation_for
+from rmimport.mapping import child_relation_for, name_type_for
 from rmimport.reader import read_tree
 from rmimport.records import (
     REL_ADOPTED,
@@ -155,8 +155,43 @@ class TestPerson(BuilderTestCase):
         alternates = person.get_alternate_names()
         self.assertEqual(len(alternates), 1)
         self.assertEqual(alternates[0].get_surname(), "Smith")
-        # RootsMagic NameType 1 is a married name.
-        self.assertEqual(alternates[0].get_type(), NameType.MARRIED)
+        # RootsMagic NameType 0 is "unspecified", so the name's kind
+        # does not say it is a married name - only that it is another
+        # name for the same person.
+        self.assertEqual(alternates[0].get_type(), NameType.AKA)
+
+    def test_a_maiden_name_is_a_birth_name(self):
+        # RootsMagic NameType 4 is a maiden name: the name a person
+        # had before marriage. Gramps has no maiden name, and its
+        # "Married Name" is the other end of the same change of name -
+        # the name a person took at marriage. A maiden name is
+        # therefore a birth name.
+        person = build_person(self.record(self.tree.people, "person_id", 3), self.ctx)
+        alternates = person.get_alternate_names()
+        self.assertEqual(len(alternates), 1)
+        self.assertEqual(alternates[0].get_surname(), "Jones")
+        self.assertEqual(alternates[0].get_type(), NameType.BIRTH)
+
+    def test_the_primary_name_is_a_birth_name(self):
+        # Gramps' own convention, and what Gramps' exporter writes.
+        person = build_person(self.record(self.tree.people, "person_id", 1), self.ctx)
+        self.assertEqual(person.get_primary_name().get_type(), NameType.BIRTH)
+
+    def test_every_rootsmagic_name_kind_reaches_gramps(self):
+        # RootsMagic's lookup: 0 unspecified, 1 AKA, 2 Birth,
+        # 3 Immigrant, 4 Maiden, 5 Married, 6 Nickname, 7 Other Spelling.
+        for code, expected in (
+            (0, NameType.AKA),
+            (1, NameType.AKA),
+            (2, NameType.BIRTH),
+            (3, NameType.AKA),
+            (4, NameType.BIRTH),
+            (5, NameType.MARRIED),
+            (6, NameType.AKA),
+            (7, NameType.AKA),
+        ):
+            with self.subTest(code=code):
+                self.assertEqual(name_type_for(code), expected)
 
     def test_birth_and_death_references(self):
         person = build_person(self.record(self.tree.people, "person_id", 1), self.ctx)

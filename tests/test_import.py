@@ -27,6 +27,7 @@ import unittest
 from pathlib import Path
 
 from gramps.gen.lib.childreftype import ChildRefType
+from gramps.gen.lib.nametype import NameType
 from gramps.gen.lib.styledtexttagtype import StyledTextTagType
 from gramps.gen.user import User
 from gramps.plugins.db.dbapi.sqlite import SQLite
@@ -198,6 +199,23 @@ class TestImportIntoDatabase(ImportTestCase):
         self.assertEqual(len(references), 1)
         self.assertEqual(references[0].get_father_relation(), ChildRefType.BIRTH)
         self.assertEqual(references[0].get_mother_relation(), ChildRefType.BIRTH)
+
+    def test_an_alternate_name_lands_in_the_tree(self):
+        # RootsMagic records a married name as an "unspecified" kind
+        # that is not the primary name. Taking NameType 0 to mean
+        # "primary" loses the name altogether.
+        people = {
+            self.db.get_person_from_handle(handle)
+            .get_primary_name()
+            .get_first_name(): self.db.get_person_from_handle(handle)
+            for handle in self.db.get_person_handles()
+        }
+        mary = people["Mary"]
+        self.assertEqual(mary.get_primary_name().get_surname(), "Jones")
+        alternates = mary.get_alternate_names()
+        self.assertEqual(len(alternates), 1)
+        self.assertEqual(alternates[0].get_surname(), "Smith")
+        self.assertEqual(alternates[0].get_type(), NameType.AKA)
 
     def test_the_citation_points_at_its_source(self):
         citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])

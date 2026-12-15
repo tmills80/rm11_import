@@ -94,9 +94,13 @@ class NameRecord:
     prefix: str = ""
     suffix: str = ""
     nickname: str = ""
-    #: RM ``NameType``: 0 = birth/primary, 1 = married, 2 = alias,
-    #: 3 = immigrant, 4 = maiden.
+    #: RM ``NameType``: the name's *kind*, per RM's own lookup -
+    #: 0 = unspecified, 1 = AKA, 2 = Birth, 3 = Immigrant, 4 = Maiden,
+    #: 5 = Married, 6 = Nickname, 7 = Other Spelling.
     name_type: int = 0
+    #: RM ``IsPrimary``: which row is the person's primary name. A
+    #: separate fact from ``name_type``, which says what kind of name
+    #: the row is.
     is_primary: bool = False
 
 

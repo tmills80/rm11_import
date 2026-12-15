@@ -95,7 +95,7 @@ path, and so on. Nothing is dropped silently.
 | RootsMagic | Gramps | Notes |
 |---|---|---|
 | `PersonTable` | Person | Sex 0/1/2 → male/female/unknown. The RootsMagic UUID is kept as a `_UID` attribute. |
-| `NameTable` | Name | Birth name → primary name; married, alias, immigrant and maiden names become alternate names. |
+| `NameTable` | Name | The name RootsMagic flags as primary becomes the primary name, and every other name becomes an alternate name — including a married name, which RootsMagic records as an "unspecified" kind. The kind of an alternate name — birth, married, maiden, alias, immigrant — becomes the Gramps name type. |
 | `EventTable` | Event | The RootsMagic fact type becomes a Gramps event type; a fact type of your own becomes a Gramps *custom* event type carrying your wording. |
 | `FamilyTable`, `ChildTable` | Family | A family with two parents is "Married"; one parent is "Unknown". The child's relationship to each parent comes across too: Birth, Adopted, Step and Foster are Gramps relations of the same name; Related, Guardian and Sealed have no Gramps equivalent and become *custom* relations carrying RootsMagic's own wording. |
 | `PlaceTable` | Place | A place that duplicates its master record is collapsed onto the master. A place *detail* (a site inside a place) becomes a place enclosed by the place it belongs to. |

@@ -74,6 +74,20 @@ hand-built records and no database.
   one a researcher meets first.
 - **RootsMagic's coordinates are fixed point**, scaled by ten million.
   `Latitude` 51,507,400 is 51.5074 degrees north.
+- **`NameTable.NameType` is the name's *kind*, and `NameTable.IsPrimary`
+  says which row is the primary name.** They are separate facts, and
+  RootsMagic keeps them apart. RM's own lookup for the kind is
+  0 = unspecified, 1 = AKA, 2 = Birth, 3 = Immigrant, 4 = Maiden,
+  5 = Married, 6 = Nickname, 7 = Other Spelling. The primary name is
+  the row flagged `IsPrimary = 1`; every other row for that person is
+  an alternate name, whatever its kind. Reading the kind as the
+  primary flag drops names — RootsMagic records a married name as an
+  "unspecified" kind that is not the primary one, and that row
+  disappears. The rule for the primary is `rmread`'s, so the two tools
+  never disagree about which name is the primary: the flagged row
+  wins, and the earliest by `SortDate` and then `NameID` takes the
+  rest. A row whose `IsPrimary` is NULL is never promoted — "not
+  recorded" is not "yes".
 - **`ChildTable.RelFather` / `RelMother` are relationship codes, and 0
   is Birth.** RootsMagic's own lookup is 0 = Birth, 1 = Adopted,
   2 = Step, 3 = Foster, 4 = Related, 5 = Guardian, 6 = Sealed,

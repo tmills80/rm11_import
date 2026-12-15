@@ -241,11 +241,17 @@ def _seed(connection: sqlite3.Connection) -> None:
         )
 
     # --- names ----------------------------------------------------------
-    # NameType: 0 = birth/primary, 1 = married, 2 = alias, 4 = maiden.
+    # NameType is the name's *kind*, per RM's own lookup: 0 unspecified,
+    # 1 AKA, 2 Birth, 3 Immigrant, 4 Maiden, 5 Married, 6 Nickname,
+    # 7 Other Spelling. IsPrimary says which row is the primary name.
+    # The two are separate facts: Mary's married name is recorded the
+    # way RootsMagic records it, as an "unspecified" kind that is not
+    # the primary, so a reader that takes NameType 0 to mean "primary"
+    # loses it.
     names = [
         (1, 1, "Smith", "John", "", "Sr.", "Johnny", 0, 1),
         (2, 2, "Jones", "Mary", "", "", "", 0, 1),
-        (3, 2, "Smith", "Mary", "", "", "", 1, 0),
+        (3, 2, "Smith", "Mary", "", "", "", 0, 0),
         (4, 3, "Smith", "Anne", "", "", "Annie", 0, 1),
         (5, 3, "Jones", "Anne", "", "", "", 4, 0),
         (6, 4, "Unknown", "Pat", "", "", "", 0, 1),

@@ -309,38 +309,76 @@ def _load_names(
 ) -> dict[int, tuple[NameRecord, tuple[NameRecord, ...]]]:
     """One query for every person's names.
 
-    Returns ``{PersonID: (primary, alt_names)}``. The primary is the
-    ``NameType = 0`` row.
+    Returns ``{PersonID: (primary, alt_names)}``.
+
+    RootsMagic keeps two separate facts in ``NameTable`` and they are
+    not the same thing. ``IsPrimary`` says *which row* is the person's
+    primary name; ``NameType`` says what *kind* of name the row is.
+    A row is not primary because its NameType is 0 — 0 is
+    "unspecified" — so a person with two such rows has a primary name
+    and an alternate one, and neither is lost.
+
+    The rule for the primary is ``rmread``'s, so the two tools never
+    disagree about which name is the primary: among the rows whose
+    ``IsPrimary`` is recorded, the flagged one wins, and the earliest
+    by ``SortDate`` and then ``NameID`` takes the rest. A row whose
+    ``IsPrimary`` is NULL is never promoted, because "not recorded" is
+    not "yes". Every row that is not the primary is an alternate name,
+    whatever its NameType says.
     """
     rows = _fetch(
         con,
-        f"SELECT OwnerID, Surname, Given, Prefix, Suffix, Nickname, NameType, "
-        f"IsPrimary FROM NameTable WHERE OwnerID IN ({scope}) "
-        f"ORDER BY OwnerID, NameType, NameID",
+        f"SELECT NameID, OwnerID, Surname, Given, Prefix, Suffix, Nickname, "
+        f"NameType, IsPrimary, SortDate FROM NameTable WHERE OwnerID IN ({scope}) "
+        f"ORDER BY OwnerID, SortDate, NameID",
         list(pids),
     )
 
+    by_pid: dict[int, list] = defaultdict(list)
+    for row in rows:
+        by_pid[row["OwnerID"]].append(row)
+
     primary: dict[int, NameRecord] = {}
     alts: dict[int, list[NameRecord]] = {}
-    for row in rows:
-        rec = NameRecord(
-            surname=row["Surname"] or "",
-            given=row["Given"] or "",
-            prefix=row["Prefix"] or "",
-            suffix=row["Suffix"] or "",
-            nickname=row["Nickname"] or "",
-            name_type=row["NameType"] or 0,
-            is_primary=bool(row["IsPrimary"]),
-        )
-        pid = row["OwnerID"]
-        if rec.name_type == 0:
-            primary.setdefault(pid, rec)
-        else:
-            alts.setdefault(pid, []).append(rec)
-    return {
-        pid: (primary.get(pid), tuple(alts.get(pid, ())))
-        for pid in {r["OwnerID"] for r in rows}
-    }
+    for pid, pid_rows in by_pid.items():
+        chosen = _primary_name_row(pid_rows)
+        for row in pid_rows:
+            rec = NameRecord(
+                surname=row["Surname"] or "",
+                given=row["Given"] or "",
+                prefix=row["Prefix"] or "",
+                suffix=row["Suffix"] or "",
+                nickname=row["Nickname"] or "",
+                name_type=row["NameType"] or 0,
+                is_primary=bool(row["IsPrimary"]),
+            )
+            if chosen is not None and row["NameID"] == chosen["NameID"]:
+                primary[pid] = rec
+            else:
+                alts.setdefault(pid, []).append(rec)
+    return {pid: (primary.get(pid), tuple(alts.get(pid, ()))) for pid in by_pid}
+
+
+def _primary_name_row(rows: list) -> object | None:
+    """The row to treat as the person's primary name, or ``None``.
+
+    RootsMagic flags the primary name with ``IsPrimary = 1``. A person
+    whose rows are all flagged 0 keeps the earliest of them, so that no
+    name is dropped. A row whose ``IsPrimary`` is NULL is never
+    promoted: "not recorded" is not "yes", and a person whose every
+    row is NULL has no primary name at all.
+    """
+    candidates = [row for row in rows if row["IsPrimary"] is not None]
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda row: (
+            0 if row["IsPrimary"] == 1 else 1,
+            row["SortDate"] or 0,
+            row["NameID"] or 0,
+        ),
+    )
 
 
 def _load_person_event_ids(
