@@ -13,12 +13,22 @@ of them, wired to each other.
 
 ## Installing
 
-```powershell
-.\install.ps1
-```
+The addon is installed from its release. Every release carries the addon
+as `Rm11Import.addon.zip` — the addon as Gramps unpacks it:
 
-The script copies the addon into the Gramps user plugin directory and
-checks that the addon matches the Gramps it finds:
+<https://github.com/tmills80/rm11_import/releases>
+
+Download `Rm11Import.addon.zip` from the latest release. In Gramps, open
+**Tools → Plugin Manager** and go to the **Addons** tab. At the bottom
+of that tab is a **Path to Addon** field: put the path to the zip you
+downloaded in it — the button next to the field opens the file chooser —
+and press **Install Addon**.
+
+Restart Gramps afterwards, and the importer is under **File → Import →
+RootsMagic 11**.
+
+If you would rather unpack it by hand, the zip holds a directory called
+`Rm11Import`, and it goes in the Gramps user plugin directory:
 
 | Platform | Where the addon goes |
 |---|---|
@@ -26,14 +36,11 @@ checks that the addon matches the Gramps it finds:
 | Linux | `~/.local/share/gramps/gramps60/plugins/Rm11Import/` |
 | macOS | `~/Library/Application Support/gramps/gramps60/plugins/Rm11Import/` |
 
-Start Gramps, then **File → Import → RootsMagic 11**, and pick your
-`.rmtree` file.
-
-### From the addon manager
+### From the addon server
 
 The addon is also published as an **addon server**, so Gramps can
-install it itself. In Gramps, open **Tools → Plugin Manager**, go to
-the **Addons** tab, and add this project:
+install and update it itself. In Gramps, open **Tools → Plugin Manager**,
+go to the **Addons** tab, and add this project:
 
 ```
 https://tmills80.github.io/rm11_import

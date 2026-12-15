@@ -41,6 +41,11 @@ hand-built records and no database.
   RootsMagic id would collide the second time the same tree was
   imported into one Gramps tree, and a colliding handle aborts the
   write with an opaque database error.
+- **The addon is installed from a release.** It ships as the
+  `Rm11Import.addon.zip` attached to a GitHub release, and Gramps
+  installs that zip — from the release download, or from the addon
+  server that serves the same file. There is no local install script,
+  and the zip is the only artifact a user needs.
 
 ## Things that are easy to get wrong
 
@@ -171,8 +176,8 @@ hand-built records and no database.
 ## Before you commit
 
 - The full test suite passes.
-- `install.ps1` still installs the addon, and the addon still appears
-  in Gramps' import menu.
+- The addon still appears in Gramps' import menu, and the zip in the
+  release still installs — a release is how the addon is installed.
 - Anything the change makes worse for a researcher — a field that stops
   being imported, a note that loses its styling — is mentioned in the
   README's "Known limits" section.

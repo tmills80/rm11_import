@@ -60,7 +60,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 
-#: Where ``install.ps1`` puts the addon on this machine.
+#: Where Gramps keeps an installed addon on a Windows machine.
 INSTALLED_DIR = Path.home() / "AppData/Roaming/gramps/gramps60/plugins/Rm11Import"
 
 
