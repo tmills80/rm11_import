@@ -216,8 +216,9 @@ the number of living people is reported rather than guessed at.
 - **Three of RootsMagic's parent-child relationships have no Gramps
   equivalent.** RootsMagic can say Related, Guardian or Sealed; Gramps
   cannot. Those three arrive as Gramps *custom* relations carrying
-  RootsMagic's own wording, rather than as a near-miss built-in type.
-  A relationship code the importer does not recognise at all is counted
+  RootsMagic's own wording, rather than as a near-miss built-in type,
+  and the import report says how many of them there were. A
+  relationship code the importer does not recognise at all is counted
   in the import report and arrives as "Unknown".
   (`rm2gramps`, the command-line converter, maps those three to
   "Unknown" instead, so the same tree reads slightly differently in

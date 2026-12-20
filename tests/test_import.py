@@ -457,6 +457,16 @@ class TestImportIntoDatabase(ImportTestCase):
             self.info.notes["dates whose second end has its own qualifier"], "1"
         )
 
+    def test_the_report_does_not_count_a_relation_gramps_has_a_type_for(self):
+        # The ordinary fixture holds one child, born to both parents,
+        # and both of those relations are relations Gramps has a type
+        # for — so there is nothing to count.
+        self.assertNotIn(
+            "child relations Gramps has no built-in type for "
+            "(kept as custom relations)",
+            self.info.notes,
+        )
+
     def test_a_media_item_with_no_date_lands_in_the_tree(self):
         media = self.media_by_path("C:/photos/house.jpg")
         self.assertIsNotNone(media)
@@ -583,6 +593,21 @@ class TestParentChildRelations(unittest.TestCase):
         reference = self.child_ref(REL_BIRTH)
         self.assertEqual(reference.get_father_relation(), ChildRefType.BIRTH)
         self.assertEqual(reference.get_mother_relation(), ChildRefType.BIRTH)
+
+    def test_the_report_counts_the_relations_gramps_has_no_type_for(self):
+        # The fixture holds a child of every relationship code, and
+        # three of those codes — Related, Guardian and Sealed — have no
+        # Gramps type. They arrive as custom relations carrying
+        # RootsMagic's wording, so nothing is lost, but the report says
+        # how many there were: three on the father's side and three on
+        # the mother's.
+        self.assertEqual(
+            self.info.notes[
+                "child relations Gramps has no built-in type for "
+                "(kept as custom relations)"
+            ],
+            "6",
+        )
 
     def test_an_adopted_child_is_not_a_birth_child(self):
         reference = self.child_ref(REL_ADOPTED)

@@ -132,11 +132,19 @@ class Context:
     ``notes``
         Which note handles hang off which owner, as
         ``{(owner_type, owner_id): (handle, ...)}``.
+    ``custom_relations``
+        How many child relations Gramps had no built-in type for, and
+        which arrived as custom relations carrying RootsMagic's own
+        wording. Counted here rather than in the reader, because this
+        is where the relation is put on the Gramps child reference: the
+        import report then counts what landed, and not what RootsMagic
+        holds.
     """
 
     handles: Handles
     events: dict[int, EventRecord] = field(default_factory=dict)
     notes: dict[tuple[int, int], tuple[str, ...]] = field(default_factory=dict)
+    custom_relations: int = 0
 
     def notes_for(self, owner_type: int, owner_id: int) -> tuple[str, ...]:
         """The note handles attached to one owner."""
@@ -344,8 +352,18 @@ def build_family(record: FamilyRecord, ctx: Context) -> Family:
         # RootsMagic's own — 0 is Birth, which is what it writes for an
         # ordinary biological child — so they are translated rather than
         # read as a yes/no.
-        reference.set_father_relation(child_relation_for(child.rel_father))
-        reference.set_mother_relation(child_relation_for(child.rel_mother))
+        father_relation = child_relation_for(child.rel_father)
+        mother_relation = child_relation_for(child.rel_mother)
+        reference.set_father_relation(father_relation)
+        reference.set_mother_relation(mother_relation)
+        # Related, Guardian and Sealed have no Gramps type of their own,
+        # so they arrive as custom relations carrying RootsMagic's
+        # wording. Nothing is lost that way, but the researcher is told
+        # how many there were.
+        if father_relation.is_custom():
+            ctx.custom_relations += 1
+        if mother_relation.is_custom():
+            ctx.custom_relations += 1
         family.add_child_ref(reference)
 
     for event_id in record.event_ids:

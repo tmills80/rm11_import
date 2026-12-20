@@ -103,7 +103,9 @@ hand-built records and no database.
   Gramps *custom* relations carrying RootsMagic's wording — a
   deliberate choice over rm2gramps, which maps all three to "Unknown",
   because collapsing three distinct research statements into one loses
-  what the researcher said.
+  what the researcher said. The import report says how many of them
+  there were: they are counted where the relation lands, in
+  `rmimport.builders`, so that the number is what the tree holds.
 - **`EventTable.OwnerType` is not the global link-table enum.** For
   events it is 0 = person, 1 = family, 2 = source. For the
   `*LinkTable`s it is 0 = person, 1 = family, 2 = event, 3 = source,

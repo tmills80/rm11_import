@@ -231,11 +231,11 @@ class Rm11Importer:
         counts["Media Objects"] -= skipped_media
 
         self.counts = counts
-        self.notes = self._report_notes(skipped_citations, skipped_media)
+        self.notes = self._report_notes(skipped_citations, skipped_media, ctx)
         return Rm11ImportInfo(self.counts, self.notes)
 
     def _report_notes(
-        self, skipped_citations: int, skipped_media: int
+        self, skipped_citations: int, skipped_media: int, ctx: Context
     ) -> dict[str, str]:
         """The things that did not make it across, said out loud."""
         notes: dict[str, str] = {}
@@ -251,6 +251,13 @@ class Rm11Importer:
             notes[_("people marked living (Gramps has no equivalent flag)")] = str(
                 living
             )
+        if ctx.custom_relations:
+            notes[
+                _(
+                    "child relations Gramps has no built-in type for "
+                    "(kept as custom relations)"
+                )
+            ] = str(ctx.custom_relations)
         return notes
 
     # -- progress ---------------------------------------------------------

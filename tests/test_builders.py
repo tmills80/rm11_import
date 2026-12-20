@@ -70,6 +70,8 @@ from rmimport.records import (
     REL_SEALED,
     REL_STEP,
     REL_UNKNOWN,
+    ChildRef,
+    FamilyRecord,
 )
 from rmimport.rmdate import RmDate
 
@@ -277,6 +279,41 @@ class TestFamily(BuilderTestCase):
     def test_an_unrecognised_relation_code_is_not_guessed_at(self):
         relation = child_relation_for(99)
         self.assertEqual(relation, ChildRefType.UNKNOWN)
+
+    def test_a_relation_gramps_has_no_type_for_is_counted(self):
+        # Related, Guardian and Sealed arrive as custom relations, and
+        # the wording is kept — so nothing is lost. The import report
+        # says how many there were, so the researcher is not left
+        # wondering why the tree holds relations Gramps has no name for.
+        ctx = Context(
+            handles=self.ctx.handles,
+            events=self.ctx.events,
+            notes=self.ctx.notes,
+        )
+        record = FamilyRecord(
+            family_id=1,
+            father_id=1,
+            mother_id=2,
+            children=(
+                ChildRef(
+                    child_id=3,
+                    child_order=0,
+                    rel_father=REL_GUARDIAN,
+                    rel_mother=REL_SEALED,
+                ),
+            ),
+        )
+        build_family(record, ctx)
+        self.assertEqual(ctx.custom_relations, 2)
+
+    def test_a_relation_gramps_has_a_type_for_is_not_counted(self):
+        ctx = Context(
+            handles=self.ctx.handles,
+            events=self.ctx.events,
+            notes=self.ctx.notes,
+        )
+        build_family(self.tree.families[0], ctx)
+        self.assertEqual(ctx.custom_relations, 0)
 
     def test_the_family_child_refs_carry_the_relation(self):
         # The relation is on the family's child reference, which is
