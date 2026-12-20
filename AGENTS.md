@@ -177,6 +177,9 @@ hand-built records and no database.
 
 ## Before you commit
 
+- **New feature work is done on a branch, not on `main`.** `main`
+  carries the released work; a feature gets its own branch, and it is
+  merged back only once the test suite passes.
 - The full test suite passes.
 - The addon still appears in Gramps' import menu, and the zip in the
   release still installs — a release is how the addon is installed.
