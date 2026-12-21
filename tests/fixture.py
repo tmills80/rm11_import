@@ -388,10 +388,25 @@ def _seed(connection: sqlite3.Connection) -> None:
     )
 
     # --- sources, citations ---------------------------------------------
+    # The source's own detail fields: the master source's author and
+    # publisher, in the same blob shape a citation's fields come in.
+    # The last value carries RootsMagic markup, so a test can show
+    # that a field value comes across as plain text.
+    source_fields = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        "<Root><Fields>"
+        "<Field><Name>Author</Name><Value>Bristol Parish Office</Value></Field>"
+        "<Field><Name>Publication</Name>"
+        "<Value>Bristol : City Press, 1851</Value></Field>"
+        "<Field><Name>Note</Name>"
+        "<Value>a &lt;b&gt;bold&lt;/b&gt; remark</Value></Field>"
+        "</Fields></Root>"
+    )
     cursor.execute(
         "INSERT INTO SourceTable (SourceID, Name, RefNumber, ActualText, "
-        "Comments, IsPrivate) VALUES (1, 'Bristol Parish Register', "
-        "'BPR/1/2', 'The transcribed entry', 'Some comments', 0)",
+        "Comments, IsPrivate, Fields) VALUES (1, 'Bristol Parish Register', "
+        "'BPR/1/2', 'The transcribed entry', 'Some comments', 0, ?)",
+        (source_fields,),
     )
     # The citation's detail fields: the page it was taken from, the
     # date the web page was accessed, and the item in it that was

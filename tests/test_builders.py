@@ -433,6 +433,27 @@ class TestSource(BuilderTestCase):
         source = build_source(self.tree.sources[0], self.ctx)
         self.assertTrue(source.get_note_list())
 
+    def test_the_detail_fields_become_attributes(self):
+        # RootsMagic's source template asks for a set of fields, and
+        # each one the researcher filled in becomes an attribute of its
+        # own, carrying the template's own field name.
+        source = build_source(self.tree.sources[0], self.ctx)
+        types = self.attribute_types(source)
+        self.assertIn("Author", types)
+        self.assertIn("Publication", types)
+        values = dict(zip(types, self.attribute_values(source)))
+        self.assertEqual(values["Author"], "Bristol Parish Office")
+        self.assertEqual(values["Publication"], "Bristol : City Press, 1851")
+
+    def test_a_field_value_holding_markup_arrives_as_plain_text(self):
+        # A Gramps attribute cannot carry styling, so RootsMagic's
+        # markup is resolved to plain text rather than left as a
+        # literal tag in the value.
+        source = build_source(self.tree.sources[0], self.ctx)
+        types = self.attribute_types(source)
+        values = dict(zip(types, self.attribute_values(source)))
+        self.assertEqual(values["Note"], "a bold remark")
+
     def test_rootsmagic_id_is_kept(self):
         source = build_source(self.tree.sources[0], self.ctx)
         self.assertIn("Source:1", self.attribute_values(source))
@@ -453,6 +474,24 @@ class TestCitation(BuilderTestCase):
         # the RootsMagic detail fields — not the citation's separate
         # reference number.
         self.assertEqual(citation.get_page(), "p. 295")
+
+    def test_the_detail_fields_become_attributes(self):
+        # RootsMagic's citation template asks for a set of fields, and
+        # each one the researcher filled in becomes an attribute of its
+        # own, carrying the template's own field name.
+        citation = build_citation(self.tree.citations[0], self.ctx)
+        types = self.attribute_types(citation)
+        self.assertIn("Page", types)
+        self.assertIn("AccessDate", types)
+        values = dict(zip(types, self.attribute_values(citation)))
+        self.assertEqual(values["Page"], "p. 295")
+        self.assertEqual(values["AccessDate"], "12 Feb 2012")
+
+    def test_a_field_value_holding_markup_arrives_as_plain_text(self):
+        citation = build_citation(self.tree.citations[0], self.ctx)
+        types = self.attribute_types(citation)
+        values = dict(zip(types, self.attribute_values(citation)))
+        self.assertEqual(values["ItemOfInterest"], "the parish entry")
 
     def test_the_citation_content_reaches_the_citation_as_notes(self):
         citation = build_citation(self.tree.citations[0], self.ctx)

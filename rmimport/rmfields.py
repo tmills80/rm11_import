@@ -18,11 +18,13 @@
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""RootsMagic's citation detail fields.
+"""RootsMagic's detail fields.
 
 RootsMagic keeps a *citation's* own details — the page it was taken
 from, the date a web page was accessed, the URL — in a BLOB on the
-citation row. The BLOB is an XML fragment:
+citation row, and a *source's* own details — the author, the
+publisher, the date of publication — in a BLOB of the same shape on
+the source row. The BLOB is an XML fragment:
 
 .. code-block:: xml
 
@@ -54,20 +56,20 @@ class FieldsError(Exception):
 
     Raised rather than swallowed, because a blob this importer cannot
     read is content the researcher wrote, and the import has to say so
-    rather than carry on as if the citation had no details.
+    rather than carry on as if the source or citation had no details.
     """
 
     def __init__(self, message: str, text: str = "") -> None:
         super().__init__(message)
         #: Whatever text could be recovered from the blob. Kept so the
-        #: content can still be carried into the citation's note even
-        #: though it could not be read as fields.
+        #: content can still be carried into the source's or the
+        #: citation's note even though it could not be read as fields.
         self.text = text
 
 
 @dataclass(frozen=True)
-class CitationDetail:
-    """One field of a RootsMagic citation's details."""
+class DetailField:
+    """One field of a RootsMagic source's or citation's details."""
 
     #: The template's field name — "Page", "AccessDate", "URL"…
     name: str = ""
@@ -108,17 +110,18 @@ def fields_text(blob: bytes | str | None) -> str:
         return ""
 
 
-def parse_fields(blob: bytes | str | None) -> tuple[CitationDetail, ...]:
-    """Read a citation's detail fields out of its ``Fields`` blob.
+def parse_fields(blob: bytes | str | None) -> tuple[DetailField, ...]:
+    """Read a source's or citation's detail fields out of its ``Fields`` blob.
 
     Parameters
     ----------
     blob
-        The raw BLOB from ``CitationTable.Fields``.
+        The raw BLOB from ``SourceTable.Fields`` or
+        ``CitationTable.Fields``.
 
     Returns
     -------
-    tuple[CitationDetail, ...]
+    tuple[DetailField, ...]
         The fields, in the order RootsMagic stores them. An empty
         tuple when the blob holds nothing.
 
@@ -148,7 +151,7 @@ def parse_fields(blob: bytes | str | None) -> tuple[CitationDetail, ...]:
         ) from exc
 
     return tuple(
-        CitationDetail(
+        DetailField(
             name=_child_text(field, "Name"),
             value=_child_text(field, "Value"),
         )
@@ -156,7 +159,7 @@ def parse_fields(blob: bytes | str | None) -> tuple[CitationDetail, ...]:
     )
 
 
-def page_from(details: tuple[CitationDetail, ...]) -> str:
+def page_from(details: tuple[DetailField, ...]) -> str:
     """The page a citation's details point at.
 
     Parameters
@@ -189,7 +192,7 @@ def _child_text(element, tag: str) -> str:
 
 __all__ = [
     "PAGE_FIELD_NAMES",
-    "CitationDetail",
+    "DetailField",
     "FieldsError",
     "fields_text",
     "page_from",

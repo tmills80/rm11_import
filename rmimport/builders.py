@@ -77,6 +77,7 @@ from gramps.gen.lib.urltype import UrlType
 
 from .grampsdate import to_gramps_date
 from .grampsnote import build_note as build_gramps_note
+from .grampsnote import plain_text_of
 from .handles import (
     OWNER_CITATION,
     OWNER_EVENT,
@@ -165,8 +166,12 @@ def _rm_id_attribute(kind: str, rm_id: int) -> Attribute:
     return _rm_attribute(RMID_ATTRIBUTE, f"{kind}:{rm_id}")
 
 
-def _rm_source_attribute(type_name: str, value: str) -> SrcAttribute:
-    """A source attribute recording a RootsMagic identifier."""
+def _src_attribute(type_name: str, value: str) -> SrcAttribute:
+    """A Gramps source attribute: a name and a value.
+
+    Gramps gives sources and citations *source* attributes rather than
+    plain ones, so both carry their fields this way.
+    """
     attribute = SrcAttribute()
     attribute.set_type((SrcAttributeType_CUSTOM, type_name))
     attribute.set_value(value)
@@ -179,7 +184,30 @@ def _rm_src_id_attribute(kind: str, rm_id: int) -> SrcAttribute:
     Sources and citations keep source attributes rather than plain
     ones, so the same value needs a different object to carry it.
     """
-    return _rm_source_attribute(RMID_ATTRIBUTE, f"{kind}:{rm_id}")
+    return _src_attribute(RMID_ATTRIBUTE, f"{kind}:{rm_id}")
+
+
+def _add_detail_attributes(obj, details) -> None:
+    """One Gramps attribute per RootsMagic detail field.
+
+    RootsMagic's source and citation templates ask for a set of
+    fields — the author, the publisher, the page, the access
+    date — and the researcher fills in what they know. Gramps
+    holds a name and a value on a source and on a citation, so each
+    field becomes an attribute of its own, carrying the template's
+    own field name as the attribute's type.
+
+    The value is the researcher's own words. RootsMagic's markup is
+    resolved to plain text, because a Gramps attribute holds no
+    styling and a literal tag in the value would read as a defect
+    rather than as the researcher's emphasis.
+    """
+    for detail in details:
+        name = detail.name.strip()
+        value = plain_text_of(detail.value).strip()
+        if not name or not value:
+            continue
+        obj.add_attribute(_src_attribute(name, value))
 
 
 def _media_ref(handle: str) -> MediaRef:
@@ -456,6 +484,11 @@ def build_source(record: SourceRecord, ctx: Context) -> Source:
     RootsMagic has no author column on a source, so the author is left
     empty rather than invented. The reference number becomes a source
     attribute of type "Identification Number", which is what it is.
+
+    The source's own detail fields — the author, the publisher,
+    the date of publication and whatever else the source template asks
+    for — become an attribute each, carrying the template's own
+    field name.
     """
     source = Source()
     source.set_handle(ctx.handles.source[record.source_id])
@@ -465,9 +498,10 @@ def build_source(record: SourceRecord, ctx: Context) -> Source:
 
     if record.ref_number:
         source.add_attribute(
-            _rm_source_attribute("Identification Number", record.ref_number)
+            _src_attribute("Identification Number", record.ref_number)
         )
     source.add_attribute(_rm_src_id_attribute("Source", record.source_id))
+    _add_detail_attributes(source, record.details)
 
     for repository_id in record.repository_ids:
         handle = ctx.handles.repository.get(repository_id)
@@ -498,10 +532,12 @@ def build_citation(record: CitationRecord, ctx: Context) -> Citation | None:
     skipped and counted.
 
     The page is the citation's own page reference, read out of the
-    RootsMagic detail fields. Everything else the RootsMagic row holds
-    — the researcher's transcription, their comments, the citation's
-    label and detail fields and the footnote RootsMagic renders from
-    them — arrives as notes on the citation.
+    RootsMagic detail fields, and those detail fields become an
+    attribute each, carrying the template's own field name.
+    Everything else the RootsMagic row holds — the researcher's
+    transcription, their comments, the citation's label and detail
+    fields and the footnote RootsMagic renders from them — arrives
+    as notes on the citation.
     """
     source_handle = ctx.handles.source.get(record.source_id)
     if not source_handle:
@@ -518,6 +554,7 @@ def build_citation(record: CitationRecord, ctx: Context) -> Citation | None:
         citation.set_privacy(True)
 
     citation.add_attribute(_rm_src_id_attribute("Citation", record.citation_id))
+    _add_detail_attributes(citation, record.details)
 
     for handle in ctx.notes_for(OWNER_CITATION, record.citation_id):
         citation.add_note(handle)

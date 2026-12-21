@@ -282,6 +282,31 @@ class TestImportIntoDatabase(ImportTestCase):
             "Page: p. 295; AccessDate: 12 Feb 2012; ItemOfInterest: the parish entry",
         )
 
+    def test_the_source_fields_land_in_the_tree(self):
+        # RootsMagic's source template asks for a set of fields, and
+        # each one the researcher filled in comes across as an
+        # attribute of the source.
+        source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
+        attributes = {
+            str(attr.get_type()): attr.get_value()
+            for attr in source.get_attribute_list()
+        }
+        self.assertEqual(attributes.get("Author"), "Bristol Parish Office")
+        self.assertEqual(
+            attributes.get("Publication"), "Bristol : City Press, 1851"
+        )
+        self.assertEqual(attributes.get("Note"), "a bold remark")
+
+    def test_the_citation_fields_land_in_the_tree(self):
+        citation = self.db.get_citation_from_handle(self.db.get_citation_handles()[0])
+        attributes = {
+            str(attr.get_type()): attr.get_value()
+            for attr in citation.get_attribute_list()
+        }
+        self.assertEqual(attributes.get("Page"), "p. 295")
+        self.assertEqual(attributes.get("AccessDate"), "12 Feb 2012")
+        self.assertEqual(attributes.get("ItemOfInterest"), "the parish entry")
+
     def test_the_source_points_at_its_repository(self):
         source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
         refs = source.get_reporef_list()
@@ -461,6 +486,36 @@ class TestImportIntoDatabase(ImportTestCase):
         media = self.media_by_path("C:/photos/house.jpg")
         self.assertIsNotNone(media)
         self.assertTrue(media.get_date_object().is_empty())
+
+    def test_the_fields_still_carry_their_names_after_a_reopen(self):
+        # A source attribute is stored with its type, so the field
+        # name has to survive being written and read back from disk.
+        self.db.close()
+        reopened = make_tree(self.db_dir)
+        try:
+            source = reopened.get_source_from_handle(
+                reopened.get_source_handles()[0]
+            )
+            source_attributes = {
+                str(attr.get_type()): attr.get_value()
+                for attr in source.get_attribute_list()
+            }
+            self.assertEqual(source_attributes.get("Author"), "Bristol Parish Office")
+
+            citation = reopened.get_citation_from_handle(
+                reopened.get_citation_handles()[0]
+            )
+            citation_attributes = {
+                str(attr.get_type()): attr.get_value()
+                for attr in citation.get_attribute_list()
+            }
+            self.assertEqual(citation_attributes.get("Page"), "p. 295")
+            self.assertEqual(
+                citation_attributes.get("ItemOfInterest"), "the parish entry"
+            )
+        finally:
+            reopened.close()
+            self.db = make_tree(self.db_dir)
 
     def test_the_tree_still_opens(self):
         # The tree is re-read from disk, so this checks that what was

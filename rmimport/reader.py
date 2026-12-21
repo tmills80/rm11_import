@@ -58,7 +58,7 @@ from .records import (
     Tree,
 )
 from .rmdate import MOD_OR, MOD_TEXT, TYPE_QUAKER, TYPE_STANDARD, parse_date
-from .rmfields import CitationDetail, FieldsError, page_from, parse_fields
+from .rmfields import DetailField, FieldsError, page_from, parse_fields
 
 _log = logging.getLogger(".Rm11Import")
 
@@ -215,7 +215,7 @@ def read_tree(rmtree_path: str | Path) -> Tree:
         events = _load_events(con, fact_types, notes, dropped)
         families = _load_families(con, notes, dropped)
         places = _load_places(con, events, notes, dropped)
-        sources = _load_sources(con, notes)
+        sources = _load_sources(con, notes, dropped)
         citations = _load_citations(con, notes, dropped)
         media = _load_media(con, dropped)
         repositories = _load_repositories(con, notes, dropped)
@@ -765,39 +765,62 @@ def _same_name(left: str | None, right: str | None) -> bool:
 # --- sources / citations ---------------------------------------------------
 
 
-def _load_sources(con: sqlite3.Connection, notes: _Notes) -> list[SourceRecord]:
-    """Every source."""
-    rows = _fetch(
-        con,
-        "SELECT SourceID, Name, RefNumber, ActualText, Comments, IsPrivate "
-        "FROM SourceTable ORDER BY SourceID",
-    )
+def _load_sources(
+    con: sqlite3.Connection, notes: _Notes, dropped: dict[str, int]
+) -> list[SourceRecord]:
+    """Every source, and the detail fields it holds.
+
+    A RootsMagic source keeps the master source's own fields — the
+    author, the publisher, the date of publication — in a blob
+    of the same shape a citation's detail fields come in.
+
+    ``SELECT *`` rather than a named column list: RootsMagic's source
+    table has carried different columns over the years, and a tree
+    with a column this importer does not know about should still be
+    read.
+    """
+    rows = _fetch(con, "SELECT * FROM SourceTable ORDER BY SourceID")
     out: list[SourceRecord] = []
     for row in rows:
-        comments = row["Comments"] or ""
-        actual = row["ActualText"] or ""
+        source_id = int(_column(row, "SourceID", 0) or 0)
+
+        comments = _text(row, "Comments")
+        actual = _text(row, "ActualText")
         if comments:
             notes.add(
                 OWNER_SOURCE,
-                row["SourceID"],
+                source_id,
                 NOTE_TYPES["SourceTable.Comments"],
                 comments,
             )
         if actual:
             notes.add(
                 OWNER_SOURCE,
-                row["SourceID"],
+                source_id,
                 NOTE_TYPES["SourceTable.ActualText"],
                 actual,
             )
+
+        details, unreadable = _detail_fields(
+            _column(row, "Fields", None), "source", source_id, dropped
+        )
+        if unreadable:
+            notes.add(
+                OWNER_SOURCE,
+                source_id,
+                NOTE_TYPES["SourceTable.Comments"],
+                f"Detail fields, as RootsMagic wrote them: {unreadable}",
+            )
+
         out.append(
             SourceRecord(
-                source_id=row["SourceID"],
-                name=row["Name"] or "",
-                ref_number=row["RefNumber"] or "",
+                source_id=source_id,
+                name=_text(row, "Name"),
+                ref_number=_text(row, "RefNumber"),
                 actual_text=actual,
                 comments=comments,
-                is_private=bool(row["IsPrivate"]),
+                details=details,
+                is_private=bool(_column(row, "IsPrivate", 0)),
             )
         )
     return out
@@ -826,8 +849,8 @@ def _load_citations(
         comments = _text(row, "Comments")
         actual = _text(row, "ActualText")
 
-        details, unreadable = _citation_details(
-            _column(row, "Fields", None), citation_id, dropped
+        details, unreadable = _detail_fields(
+            _column(row, "Fields", None), "citation", citation_id, dropped
         )
 
         citation_name = _text(row, "CitationName")
@@ -893,26 +916,37 @@ def _load_citations(
     return out
 
 
-def _citation_details(
-    blob, citation_id: int, dropped: dict[str, int]
-) -> tuple[tuple[CitationDetail, ...], str]:
-    """A citation's detail fields, and whatever could not be read.
+def _detail_fields(
+    blob, kind: str, owner_id: int, dropped: dict[str, int]
+) -> tuple[tuple[DetailField, ...], str]:
+    """A source's or citation's detail fields, and whatever could not be read.
 
     A blob this importer cannot parse is content the researcher wrote,
     so it is counted in the report and the raw text is carried into
-    the citation's note rather than dropped.
+    the source's or the citation's note rather than dropped.
+
+    A field with a value but no name cannot become an attribute, since
+    Gramps gives an attribute its type as well as its value, so it is
+    counted rather than dropped without a word.
     """
     try:
-        return parse_fields(blob), ""
+        details = parse_fields(blob)
     except FieldsError as exc:
-        _log.warning("citation %s: %s", citation_id, exc)
-        dropped["citations whose detail fields could not be read"] += 1
+        _log.warning("%s %s: %s", kind, owner_id, exc)
+        dropped[f"{kind}s whose detail fields could not be read"] += 1
         return (), exc.text
+
+    unnamed = sum(
+        1 for detail in details if not detail.name.strip() and detail.value.strip()
+    )
+    if unnamed:
+        dropped["detail fields with no name"] += unnamed
+    return details, ""
 
 
 def _citation_notes(
     citation_name: str,
-    details: tuple[CitationDetail, ...],
+    details: tuple[DetailField, ...],
     ref_number: str,
     quality: str,
     short_footnote: str,
@@ -967,7 +1001,7 @@ def _citation_notes(
     return tuple(notes)
 
 
-def _citation_field_row(details: tuple[CitationDetail, ...]) -> str:
+def _citation_field_row(details: tuple[DetailField, ...]) -> str:
     """A citation's detail fields as one line of name/value pairs.
 
     RootsMagic's detail fields are the rows of a source template: a

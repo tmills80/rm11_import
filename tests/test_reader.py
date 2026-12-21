@@ -27,7 +27,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from rmimport.reader import OWNER_CITATION, OWNER_EVENT, OWNER_PERSON, read_tree
+from rmimport.reader import (
+    OWNER_CITATION,
+    OWNER_EVENT,
+    OWNER_PERSON,
+    OWNER_SOURCE,
+    read_tree,
+)
 from rmimport.records import REL_BIRTH
 
 from .fixture import RELATION_NAMES, build_relation_tree, build_rmtree
@@ -170,6 +176,20 @@ class TestReadTree(unittest.TestCase):
         self.assertEqual(source.ref_number, "BPR/1/2")
         self.assertEqual(source.actual_text, "The transcribed entry")
         self.assertEqual(source.comments, "Some comments")
+
+    def test_a_source_reads_its_detail_fields(self):
+        # RootsMagic keeps the master source's own fields in a BLOB on
+        # the source row, in the same shape a citation's detail fields
+        # come in.
+        source = self.tree.sources[0]
+        self.assertEqual(
+            [(detail.name, detail.value) for detail in source.details],
+            [
+                ("Author", "Bristol Parish Office"),
+                ("Publication", "Bristol : City Press, 1851"),
+                ("Note", "a <b>bold</b> remark"),
+            ],
+        )
 
     def test_citations(self):
         self.assertEqual(len(self.tree.citations), 1)
@@ -335,6 +355,44 @@ class TestUnreadableCitationDetails(unittest.TestCase):
         # citation's own reference number stands in for it rather than
         # the citation arriving with nothing.
         self.assertEqual(self.tree.citations[0].page, "folio 12")
+
+
+class TestUnreadableSourceDetails(unittest.TestCase):
+    """A source detail blob the importer cannot read is counted, not lost."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_test_")
+        cls.path = build_rmtree(Path(cls._dir.name) / "fixture.rmtree")
+        connection = sqlite3.connect(cls.path)
+        connection.execute(
+            "UPDATE SourceTable SET Fields = ? WHERE SourceID = 1",
+            ("<Root><Fields><Field>",),
+        )
+        connection.commit()
+        connection.close()
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def test_the_source_is_counted(self):
+        self.assertEqual(
+            self.tree.dropped["sources whose detail fields could not be read"], 1
+        )
+
+    def test_the_raw_text_is_carried_into_the_source_note(self):
+        content = next(
+            note
+            for note in self.tree.notes
+            if (OWNER_SOURCE, 1) in note.owners
+            and "Detail fields, as RootsMagic wrote them:" in note.text
+        )
+        self.assertIn("<Root><Fields><Field>", content.text)
+
+    def test_the_source_has_no_detail_fields_to_import(self):
+        self.assertEqual(self.tree.sources[0].details, ())
 
 
 class TestRelationCodes(unittest.TestCase):

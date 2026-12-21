@@ -77,6 +77,18 @@ hand-built records and no database.
   researcher's own Gramps tree holds them. The rendered citation comes
   first: it is the note that carries RootsMagic's styling, so it is the
   one a researcher meets first.
+- **A source's and a citation's detail fields become Gramps
+  attributes.** RootsMagic's source and citation templates ask for a
+  set of fields — the author, the publisher, the page, the
+  access date — and the researcher fills in what they know.
+  Each field that has a value becomes an attribute of its own,
+  carrying the template's own field name as the attribute's type, on
+  the source or the citation the field belongs to. Gramps gives both a
+  *source* attribute rather than a plain one, so the same helper
+  builds both. A field value holding RootsMagic's markup comes across
+  as plain text: a Gramps attribute carries no styling, and a literal
+  tag in the value would read as a defect. The fields stay in the
+  citation's notes as well, where the styling survives.
 - **RootsMagic's coordinates are fixed point**, scaled by ten million.
   `Latitude` 51,507,400 is 51.5074 degrees north.
 - **`NameTable.NameType` is the name's *kind*, and `NameTable.IsPrimary`

@@ -106,8 +106,8 @@ path, and so on. Nothing is dropped silently.
 | `EventTable` | Event | The RootsMagic fact type becomes a Gramps event type; a fact type of your own becomes a Gramps *custom* event type carrying your wording. |
 | `FamilyTable`, `ChildTable` | Family | A family with two parents is "Married"; one parent is "Unknown". The child's relationship to each parent comes across too: Birth, Adopted, Step and Foster are Gramps relations of the same name; Related, Guardian and Sealed have no Gramps equivalent and become *custom* relations carrying RootsMagic's own wording. |
 | `PlaceTable` | Place | A place that duplicates its master record is collapsed onto the master. A place *detail* (a site inside a place) becomes a place enclosed by the place it belongs to. |
-| `SourceTable` | Source | The reference number becomes a source attribute. |
-| `CitationTable` | Citation | The page is the citation's own page reference, read from its detail fields. Everything else the citation holds — its name, its detail fields, the footnote RootsMagic renders from them, and its reference number — comes across as notes on the citation, one RootsMagic string per note. |
+| `SourceTable` | Source | The reference number becomes a source attribute. The source's own detail fields — the author, the publisher, the date of publication — become an attribute each, carrying the source template's own field name. |
+| `CitationTable` | Citation | The page is the citation's own page reference, read from its detail fields, and each detail field becomes an attribute carrying the source template's own field name. Everything else the citation holds — its name, its detail fields, the footnote RootsMagic renders from them, and its reference number — comes across as notes on the citation, one RootsMagic string per note. |
 | Inline notes | Note | RootsMagic's `<b>` and `<i>` markup becomes Gramps style tags, so bold and italic survive. |
 | `MultimediaTable` | Media | The URL is preferred over the file path, and the MIME type follows the RootsMagic media kind. |
 | `AddressTable` | Repository | An address a source points at is the repository that holds it. |
@@ -184,11 +184,16 @@ the number of living people is reported rather than guessed at.
   call it "Page" or "Page Number". A template that calls it something
   else has no page to be read, and the citation's own reference number
   stands in for it.
-- **A source's own detail fields are not read.** RootsMagic keeps the
-  master source's fields — the author, the publisher, the date — in a
-  blob of the same shape as a citation's. They are not read, so the
-  Gramps source carries the source's name, its reference number and its
-  own text, and not the rest of what RootsMagic holds about it.
+- **A field value that holds RootsMagic's markup comes across as
+  plain text.** A Gramps attribute holds a name and a value and no
+  styling, so the markup is resolved to plain text in the attribute
+  rather than left as a literal tag in the value. A citation's detail
+  fields keep their styling in the citation's notes, where
+  RootsMagic's own wording is still to be read.
+- **A detail field with a value but no name is counted, not imported.**
+  Gramps gives an attribute its type as well as its value, so a field
+  the source template left unnamed has no type to come across as. The
+  count of those is in the import report.
 - **A citation attached to a source loses that attachment.** Gramps
   sources cannot own citations. The citation itself still comes across.
 - **RootsMagic's place hierarchy is in the place name, not in a

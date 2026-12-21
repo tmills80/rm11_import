@@ -36,7 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .rmdate import RmDate
-from .rmfields import CitationDetail
+from .rmfields import DetailField
 
 #: RootsMagic ``PersonTable.Sex`` values.
 #:
@@ -235,6 +235,11 @@ class SourceRecord:
     actual_text: str = ""
     #: The researcher's own comments about the source.
     comments: str = ""
+    #: The source's own detail fields — the author, the publisher, the
+    #: date of publication and whatever else the source template asks
+    #: for. RootsMagic keeps them in a blob of the same shape a
+    #: citation's detail fields come in.
+    details: tuple[DetailField, ...] = ()
     is_private: bool = False
     citation_ids: tuple[int, ...] = ()
     media_ids: tuple[int, ...] = ()
@@ -261,7 +266,7 @@ class CitationRecord:
     citation_name: str = ""
     #: The citation's own detail fields — the page, the access date,
     #: the URL and whatever else the source template asks for.
-    details: tuple[CitationDetail, ...] = ()
+    details: tuple[DetailField, ...] = ()
     #: RM's own rendered citation strings. RootsMagic builds these by
     #: applying the source template, so they are a rendering of the
     #: citation's fields rather than anything the researcher wrote —
