@@ -34,7 +34,7 @@ from gramps.plugins.db.dbapi.sqlite import SQLite
 
 import Rm11Import
 import rmimport.importer
-from rmimport.importer import Rm11Importer
+from rmimport.importer import Rm11Importer, report_labels
 from rmimport.reader import read_tree
 from rmimport.records import (
     REL_ADOPTED,
@@ -848,6 +848,88 @@ class TestCitationsGrampsCannotHold(unittest.TestCase):
         # citation. That is why the count is in the report.
         source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
         self.assertEqual(source.get_citation_list(), [])
+
+
+class TestReportLabels(unittest.TestCase):
+    """The wording of the import report.
+
+    Every count is named in one table, so that the whole report is
+    written the same way and can be translated as a whole. No two
+    counts share a wording, so one can never quietly overwrite
+    another.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_report_")
+        self.rmtree_path = build_rmtree(Path(self._dir.name) / "fixture.rmtree")
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def test_every_label_in_the_report_comes_from_the_one_table(self):
+        # A label written anywhere else would not be translatable, and
+        # the report would be half in one language and half in another.
+        labels = set(report_labels().values())
+        self.assertTrue(set(self.info.notes).issubset(labels))
+
+    def test_no_two_counts_share_a_wording(self):
+        labels = list(report_labels().values())
+        self.assertEqual(len(labels), len(set(labels)))
+
+    def test_the_media_with_no_path_is_counted_once(self):
+        # The reader counted the media with no path as well as the
+        # builder did, and the two counts shared a wording, so one
+        # quietly overwrote the other. The builder owns it now.
+        self.assertNotIn("media_without_path", self.tree.dropped)
+        self.assertEqual(self.info.notes["media with no file path"], "1")
+
+    def test_every_count_the_reader_keeps_has_a_wording(self):
+        for key in self.tree.dropped:
+            self.assertIn(key, report_labels())
+
+
+class TestReferencesToObjectsThatAreNotImported(unittest.TestCase):
+    """A reference to an object that never lands must not dangle.
+
+    A media item with no file, and a citation whose source is not in
+    the tree, are not imported. The objects that point at them must
+    point at nothing, rather than at a handle that is not in the tree.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_dangling_")
+        self.rmtree_path = build_rmtree(Path(self._dir.name) / "fixture.rmtree")
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def test_the_person_points_at_no_media_without_a_file(self):
+        john = next(
+            p
+            for p in (
+                self.db.get_person_from_handle(h) for h in self.db.get_person_handles()
+            )
+            if p.get_primary_name().get_first_name() == "John"
+        )
+        media = {
+            h: self.db.get_media_from_handle(h) for h in self.db.get_media_handles()
+        }
+        for ref in john.get_media_list():
+            self.assertIn(ref.get_reference_handle(), media)
+
+    def test_the_media_with_no_file_does_not_come_across(self):
+        # Two of the three media rows have a file; the third does not.
+        self.assertEqual(self.db.get_number_of_media(), 2)
 
 
 class TestParentChildRelations(unittest.TestCase):

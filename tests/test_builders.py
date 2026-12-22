@@ -57,8 +57,8 @@ from rmimport.handles import (
     OWNER_REPOSITORY,
     OWNER_SOURCE,
     Handles,
-    mint,
 )
+from rmimport.importer import mint_handles
 from rmimport.mapping import child_relation_for, name_type_for
 from rmimport.reader import read_tree
 from rmimport.records import (
@@ -87,14 +87,9 @@ class BuilderTestCase(unittest.TestCase):
         cls.tree = read_tree(cls.path)
 
         cls.handles = Handles()
-        mint(cls.handles, cls.tree.people, "person", "person_id")
-        mint(cls.handles, cls.tree.families, "family", "family_id")
-        mint(cls.handles, cls.tree.events, "event", "event_id")
-        mint(cls.handles, cls.tree.places, "place", "place_id")
-        mint(cls.handles, cls.tree.sources, "source", "source_id")
-        mint(cls.handles, cls.tree.citations, "citation", "citation_id")
-        mint(cls.handles, cls.tree.media, "media", "media_id")
-        mint(cls.handles, cls.tree.repositories, "repository", "address_id")
+        # The same handles the importer mints, so that the builders
+        # are exercised with the handles they really get.
+        mint_handles(cls.handles, cls.tree)
 
         notes_by_owner = {}
         for note in cls.tree.notes:

@@ -569,6 +569,19 @@ def build_citation(record: CitationRecord, ctx: Context) -> Citation | None:
 # --- media -----------------------------------------------------------------
 
 
+def media_has_file(record: MediaRecord) -> bool:
+    """Whether a RootsMagic media row can become a Gramps media object.
+
+    A Gramps media object with no path is not much use, so a RootsMagic
+    media row with neither a URL nor a path is not imported.
+
+    The importer asks this before it mints a handle, so that the
+    objects that would point at such a media item point at nothing
+    rather than at a handle that is not in the tree.
+    """
+    return bool(record.url or record.media_path)
+
+
 def build_media(record: MediaRecord, ctx: Context) -> Media | None:
     """Build a Gramps media object, or ``None`` if it has no file.
 
@@ -576,7 +589,7 @@ def build_media(record: MediaRecord, ctx: Context) -> Media | None:
     media row with neither a URL nor a path is skipped and counted.
     """
     source = record.url or record.media_path
-    if not source:
+    if not media_has_file(record):
         return None
 
     media = Media()

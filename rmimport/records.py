@@ -363,4 +363,8 @@ class Tree:
     fact_types: dict[int, str] = field(default_factory=dict)
     #: Counts of the things RootsMagic holds that Gramps has no home
     #: for. Surfaced in the import report rather than dropped silently.
+    #:
+    #: The keys are identifiers, not the wording the report shows: the
+    #: importer holds that wording, so the whole report is written in
+    #: one place and can be translated as a whole.
     dropped: dict[str, int] = field(default_factory=dict)

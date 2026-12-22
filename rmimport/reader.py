@@ -479,25 +479,23 @@ def _load_events(
 
         date = parse_date(row["Date"] or "", row["SortDate"] or 0)
         if date.modifier == MOD_TEXT:
-            dropped["dates RootsMagic could not read (kept as text)"] += 1
+            dropped["dates_unreadable"] += 1
         elif date.quarter:
             # Gramps has no quarter, so only the year of such a date
             # comes across; the quarter stays in the text.
-            dropped["quarter dates (only the year came across)"] += 1
+            dropped["quarter_dates"] += 1
         elif date.prefix not in (TYPE_STANDARD, TYPE_QUAKER):
             # A date of a kind this importer does not know. The date
             # itself still comes across; what is lost is what the kind
             # meant, so it is counted rather than hidden.
-            dropped["dates in a form this importer does not recognise"] += 1
+            dropped["unknown_date_kind"] += 1
         if date.modifier == MOD_OR:
-            dropped[
-                "dates with two conflicting dates (only the first came across)"
-            ] += 1
+            dropped["conflicting_dates"] += 1
         if date.stop_qualifier:
             # The second end of a range can carry a qualifier of its
             # own, and Gramps holds one qualifier for a whole date. The
             # word stays in the text, so it is counted rather than lost.
-            dropped["dates whose second end has its own qualifier"] += 1
+            dropped["range_end_qualifier"] += 1
 
         out.append(
             EventRecord(
@@ -614,9 +612,7 @@ def _load_children(
         rel_mother = row["RelMother"] or 0
         for code in (rel_father, rel_mother):
             if code not in RELATION_CODES:
-                dropped[
-                    "parent-child relations in a form this importer does not recognise"
-                ] += 1
+                dropped["unknown_relation_codes"] += 1
         by_fid[row["FamilyID"]].append(
             ChildRef(
                 child_id=row["ChildID"] or 0,
@@ -727,7 +723,7 @@ def _load_places(
         if row is None:
             # The tree points at a place the database does not hold, so
             # the reference goes nowhere. Counted rather than lost.
-            dropped["places that are referred to but not in the database"] += 1
+            dropped["missing_places"] += 1
             continue
         note_text = row["Note"] or ""
         if note_text:
@@ -985,14 +981,14 @@ def _detail_fields(
         details = parse_fields(blob)
     except FieldsError as exc:
         _log.warning("%s %s: %s", kind, owner_id, exc)
-        dropped[f"{kind}s whose detail fields could not be read"] += 1
+        dropped[f"unreadable_{kind}_fields"] += 1
         return (), exc.text
 
     unnamed = sum(
         1 for detail in details if not detail.name.strip() and detail.value.strip()
     )
     if unnamed:
-        dropped["detail fields with no name"] += unnamed
+        dropped["unnamed_detail_fields"] += unnamed
     return details, ""
 
 
@@ -1113,7 +1109,7 @@ def _load_media(con: sqlite3.Connection, dropped: dict[str, int]) -> list[MediaR
     for r in rows:
         date = parse_date(r["Date"] or "", r["SortDate"] or 0)
         if date.modifier == MOD_TEXT:
-            dropped["media dates RootsMagic could not read (kept as text)"] += 1
+            dropped["media_dates_unreadable"] += 1
         out.append(
             MediaRecord(
                 media_id=r["MediaID"],
@@ -1179,7 +1175,7 @@ def _load_repositories(
             )
         )
     if total > len(out):
-        dropped["addresses not used as a repository"] = total - len(out)
+        dropped["addresses_not_repositories"] = total - len(out)
     return out
 
 
@@ -1332,18 +1328,13 @@ def _count_unholdable_citations(
         cid for cids in links["Source"].values() for cid in cids if cid in known
     }
     if on_sources:
-        dropped[
-            "citations attached to a source (Gramps sources cannot own citations)"
-        ] = len(on_sources)
+        dropped["citations_on_sources"] = len(on_sources)
 
     on_citations = {
         cid for cids in links["Citation"].values() for cid in cids if cid in known
     }
     if on_citations:
-        dropped[
-            "citations attached to another citation "
-            "(Gramps citations cannot own citations)"
-        ] = len(on_citations)
+        dropped["citations_on_citations"] = len(on_citations)
 
 
 def _replace(record, **changes):
@@ -1369,6 +1360,10 @@ def _count_orphans(
     are imported rather than dropped — they are the researcher's work —
     but the import report says how many there are, so the number is
     never silently different from what RootsMagic holds.
+
+    The counts are kept under identifiers, not under the wording the
+    report shows: the importer holds that wording, so that the whole
+    report is written in one place and can be translated as a whole.
     """
     linked_citations: set[int] = set()
     for record in list(people) + list(families) + list(events) + list(sources):
@@ -1381,12 +1376,12 @@ def _count_orphans(
 
     orphan_citations = [c for c in citations if c.citation_id not in linked_citations]
     if orphan_citations:
-        dropped["citations with no owner"] = len(orphan_citations)
+        dropped["citations_without_owner"] = len(orphan_citations)
 
     cited_sources = {c.source_id for c in citations if c.source_id}
     orphan_sources = [s for s in sources if s.source_id not in cited_sources]
     if orphan_sources:
-        dropped["sources with no citation"] = len(orphan_sources)
+        dropped["sources_without_citation"] = len(orphan_sources)
 
     linked_media: set[int] = set()
     for record in list(people) + list(families) + list(events) + list(sources):
@@ -1395,11 +1390,7 @@ def _count_orphans(
         linked_media.update(record.media_ids)
     orphan_media = [m for m in media if m.media_id not in linked_media]
     if orphan_media:
-        dropped["media with no owner"] = len(orphan_media)
-
-    fileless_media = [m for m in media if not (m.url or m.media_path)]
-    if fileless_media:
-        dropped["media with no file path"] = len(fileless_media)
+        dropped["media_without_owner"] = len(orphan_media)
 
     # An event owned by a source has no home in Gramps: a Gramps source
     # cannot hold events, and a person or family cannot claim an event
@@ -1408,6 +1399,4 @@ def _count_orphans(
     # owner, and the report says so.
     source_owned = [e for e in events if e.owner_type == EVENT_OWNER_SOURCE]
     if source_owned:
-        dropped["events owned by a source (Gramps has no home for them)"] = len(
-            source_owned
-        )
+        dropped["events_owned_by_source"] = len(source_owned)

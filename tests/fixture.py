@@ -555,6 +555,20 @@ def _seed(
         "INSERT INTO MediaLinkTable (LinkID, MediaID, OwnerType, OwnerID, "
         "IsPrimary) VALUES (2, 2, 0, 2, 1)",
     )
+    # Media 3: a photograph whose file was never filled in. Gramps
+    # media objects need a path, so this one does not come across, and
+    # John must not be left pointing at it.
+    cursor.execute(
+        "INSERT INTO MultimediaTable (MediaID, MediaType, MediaPath, "
+        "MediaFile, URL, Caption, Date, SortDate, Description) "
+        "VALUES (3, 1, '', '', '', 'A photograph with no file', '', ?, "
+        "'A photograph whose file was never filled in')",
+        (NO_SORT_DATE,),
+    )
+    cursor.execute(
+        "INSERT INTO MediaLinkTable (LinkID, MediaID, OwnerType, OwnerID, "
+        "IsPrimary) VALUES (3, 3, 0, 1, 1)",
+    )
 
     # --- repositories ---------------------------------------------------
     # The address a source points at is the repository, and it

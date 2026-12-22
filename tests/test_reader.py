@@ -266,13 +266,16 @@ class TestReadTree(unittest.TestCase):
         self.assertEqual(john.citation_ids, (1,))
 
     def test_media(self):
-        self.assertEqual(len(self.tree.media), 2)
+        # Three media rows, one of which has no file at all.
+        self.assertEqual(len(self.tree.media), 3)
         media = self.tree.media[0]
         self.assertEqual(media.media_type, 1)
         self.assertEqual(media.media_path, "C:/photos/john.jpg")
         self.assertEqual(media.media_file, "john.jpg")
         john = next(p for p in self.tree.people if p.person_id == 1)
-        self.assertEqual(john.media_ids, (1,))
+        # The reader reads every media link there is; the importer is
+        # the one that leaves out the media item with no file.
+        self.assertEqual(john.media_ids, (1, 3))
 
     def test_a_media_item_with_no_date(self):
         media = next(m for m in self.tree.media if m.media_id == 2)
@@ -321,7 +324,7 @@ class TestReadTree(unittest.TestCase):
     def test_orphans_are_counted(self):
         # Every citation in the fixture has an owner, so there should
         # be no orphan citations.
-        self.assertNotIn("citations with no owner", self.tree.dropped)
+        self.assertNotIn("citations_without_owner", self.tree.dropped)
 
 
 class TestPlaceDetailParent(unittest.TestCase):
@@ -362,9 +365,7 @@ class TestPlaceDetailParent(unittest.TestCase):
 
     def test_no_place_is_reported_as_dropped(self):
         # The parent came across, so no place was lost.
-        self.assertNotIn(
-            "places that are referred to but not in the database", self.tree.dropped
-        )
+        self.assertNotIn("missing_places", self.tree.dropped)
 
 
 class TestDanglingPlaceReference(unittest.TestCase):
@@ -385,10 +386,7 @@ class TestDanglingPlaceReference(unittest.TestCase):
     def test_the_reference_is_counted(self):
         # The reference goes nowhere, so it is said out loud rather than
         # lost.
-        self.assertEqual(
-            self.tree.dropped["places that are referred to but not in the database"],
-            1,
-        )
+        self.assertEqual(self.tree.dropped["missing_places"], 1)
 
     def test_the_places_that_are_there_still_come_across(self):
         place_ids = {p.place_id for p in self.tree.places}
@@ -419,18 +417,13 @@ class TestCitationsGrampsCannotHold(unittest.TestCase):
 
     def test_a_citation_attached_to_a_source_is_counted(self):
         self.assertEqual(
-            self.tree.dropped[
-                "citations attached to a source (Gramps sources cannot own citations)"
-            ],
+            self.tree.dropped["citations_on_sources"],
             1,
         )
 
     def test_a_citation_attached_to_another_citation_is_counted(self):
         self.assertEqual(
-            self.tree.dropped[
-                "citations attached to another citation "
-                "(Gramps citations cannot own citations)"
-            ],
+            self.tree.dropped["citations_on_citations"],
             1,
         )
 
@@ -446,7 +439,7 @@ class TestCitationsGrampsCannotHold(unittest.TestCase):
         self.assertEqual(citation.citation_ids, (3,))
 
     def test_a_citation_nothing_points_at_is_still_counted(self):
-        self.assertNotIn("citations with no owner", self.tree.dropped)
+        self.assertNotIn("citations_without_owner", self.tree.dropped)
 
 
 class TestUnreadableCitationDetails(unittest.TestCase):
@@ -470,9 +463,7 @@ class TestUnreadableCitationDetails(unittest.TestCase):
         cls._dir.cleanup()
 
     def test_the_citation_is_counted(self):
-        self.assertEqual(
-            self.tree.dropped["citations whose detail fields could not be read"], 1
-        )
+        self.assertEqual(self.tree.dropped["unreadable_citation_fields"], 1)
 
     def test_the_raw_text_is_carried_into_the_citation_note(self):
         content = next(
@@ -511,9 +502,7 @@ class TestUnreadableSourceDetails(unittest.TestCase):
         cls._dir.cleanup()
 
     def test_the_source_is_counted(self):
-        self.assertEqual(
-            self.tree.dropped["sources whose detail fields could not be read"], 1
-        )
+        self.assertEqual(self.tree.dropped["unreadable_source_fields"], 1)
 
     def test_the_raw_text_is_carried_into_the_source_note(self):
         content = next(
@@ -566,9 +555,7 @@ class TestRelationCodes(unittest.TestCase):
             )
             tree = read_tree(path)
         self.assertEqual(
-            tree.dropped[
-                "parent-child relations in a form this importer does not recognise"
-            ],
+            tree.dropped["unknown_relation_codes"],
             1,
         )
 

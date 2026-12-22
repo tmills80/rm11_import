@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbTxn
@@ -48,11 +49,20 @@ from .builders import (
     build_place,
     build_repository,
     build_source,
+    media_has_file,
 )
 from .handles import Handles, mint
 from .records import Tree
 
-_ = glocale.translation.gettext
+#: The addon's own translator, so that the report can be translated
+#: with the addon's own catalogue when it has one, and with Gramps'
+#: catalogue when it does not.
+_ADDON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+try:
+    _trans = glocale.get_addon_translator(os.path.join(_ADDON_DIR, "Rm11Import.py"))
+except ValueError:
+    _trans = glocale.translation
+_ = _trans.gettext
 
 _log = logging.getLogger(".Rm11Import")
 
@@ -69,6 +79,62 @@ REPORT_ORDER: tuple[str, ...] = (
     "Media Objects",
     "Repositories",
 )
+
+
+def report_labels() -> dict[str, str]:
+    """The wording of every count in the import report.
+
+    The reader counts under identifiers and the importer counts under
+    identifiers of its own; this is where each of them is given the
+    text Gramps shows. The table is built when the report is made
+    rather than at import, so that a Gramps running in another language
+    shows the report in that language.
+
+    Every wording here is a translatable string, so that the whole
+    report is translated the same way. A report half in one language
+    and half in another helps nobody.
+
+    No two identifiers share a wording, so that no count can quietly
+    overwrite another in the report.
+    """
+    return {
+        "addresses_not_repositories": _("addresses not used as a repository"),
+        "citations_on_citations": _(
+            "citations attached to another citation "
+            "(Gramps citations cannot own citations)"
+        ),
+        "citations_on_sources": _(
+            "citations attached to a source (Gramps sources cannot own citations)"
+        ),
+        "citations_without_owner": _("citations with no owner"),
+        "citations_without_source": _("citations with no source to cite"),
+        "conflicting_dates": _(
+            "dates with two conflicting dates (only the first came across)"
+        ),
+        "dates_unreadable": _("dates RootsMagic could not read (kept as text)"),
+        "events_owned_by_source": _(
+            "events owned by a source (Gramps has no home for them)"
+        ),
+        "living_people": _("people marked living (Gramps has no equivalent flag)"),
+        "media_dates_unreadable": _(
+            "media dates RootsMagic could not read (kept as text)"
+        ),
+        "media_without_owner": _("media with no owner"),
+        "media_without_path": _("media with no file path"),
+        "missing_places": _("places that are referred to but not in the database"),
+        "quarter_dates": _("quarter dates (only the year came across)"),
+        "range_end_qualifier": _("dates whose second end has its own qualifier"),
+        "sources_without_citation": _("sources with no citation"),
+        "unknown_date_kind": _("dates in a form this importer does not recognise"),
+        "unknown_relation_codes": _(
+            "parent-child relations in a form this importer does not recognise"
+        ),
+        "unnamed_detail_fields": _("detail fields with no name"),
+        "unreadable_citation_fields": _(
+            "citations whose detail fields could not be read"
+        ),
+        "unreadable_source_fields": _("sources whose detail fields could not be read"),
+    }
 
 
 class Rm11ImportInfo:
@@ -98,6 +164,34 @@ class Rm11ImportInfo:
         return text
 
 
+def mint_handles(handles: Handles, tree: Tree) -> None:
+    """Mint a handle for every object that will be in the tree.
+
+    An object Gramps cannot hold gets no handle: a media item with no
+    file, and a citation whose source is not in the tree. The objects
+    that would point at such an object then point at nothing, rather
+    than at a handle that is not in the tree.
+    """
+    mint(handles, tree.people, "person", "person_id")
+    mint(handles, tree.families, "family", "family_id")
+    mint(handles, tree.events, "event", "event_id")
+    mint(handles, tree.places, "place", "place_id")
+    mint(handles, tree.sources, "source", "source_id")
+    mint(
+        handles,
+        [c for c in tree.citations if c.source_id in handles.source],
+        "citation",
+        "citation_id",
+    )
+    mint(
+        handles,
+        [m for m in tree.media if media_has_file(m)],
+        "media",
+        "media_id",
+    )
+    mint(handles, tree.repositories, "repository", "address_id")
+
+
 class Rm11Importer:
     """Import one RootsMagic tree into one Gramps database."""
 
@@ -114,14 +208,7 @@ class Rm11Importer:
 
     def _prepare(self) -> Context:
         """Mint the handles and work out what hangs off what."""
-        mint(self.handles, self.tree.people, "person", "person_id")
-        mint(self.handles, self.tree.families, "family", "family_id")
-        mint(self.handles, self.tree.events, "event", "event_id")
-        mint(self.handles, self.tree.places, "place", "place_id")
-        mint(self.handles, self.tree.sources, "source", "source_id")
-        mint(self.handles, self.tree.citations, "citation", "citation_id")
-        mint(self.handles, self.tree.media, "media", "media_id")
-        mint(self.handles, self.tree.repositories, "repository", "address_id")
+        mint_handles(self.handles, self.tree)
 
         notes_by_owner: dict[tuple[int, int], list[str]] = {}
         for note in self.tree.notes:
@@ -237,21 +324,30 @@ class Rm11Importer:
     def _report_notes(
         self, skipped_citations: int, skipped_media: int
     ) -> dict[str, str]:
-        """The things that did not make it across, said out loud."""
-        notes: dict[str, str] = {}
-        for label, count in sorted(self.tree.dropped.items()):
-            if count:
-                notes[label] = str(count)
-        if skipped_citations:
-            notes[_("citations with no source to cite")] = str(skipped_citations)
-        if skipped_media:
-            notes[_("media with no file path")] = str(skipped_media)
+        """The things that did not make it across, said out loud.
+
+        Every count is named here, in one place: the reader's counts and
+        the importer's own, each under its own identifier. No two
+        counts share a wording, so one can never quietly overwrite
+        another.
+        """
+        counts: dict[str, int] = dict(self.tree.dropped)
+        counts["citations_without_source"] = skipped_citations
+        counts["media_without_path"] = skipped_media
         living = sum(1 for person in self.tree.people if person.living)
         if living:
-            notes[_("people marked living (Gramps has no equivalent flag)")] = str(
-                living
-            )
-        return notes
+            counts["living_people"] = living
+
+        labels = report_labels()
+        notes: dict[str, str] = {}
+        for key, count in counts.items():
+            if not count:
+                continue
+            # A count the report has no wording for shows its
+            # identifier, so that the gap is visible rather than
+            # silent.
+            notes[labels.get(key, key)] = str(count)
+        return dict(sorted(notes.items()))
 
     # -- progress ---------------------------------------------------------
 
