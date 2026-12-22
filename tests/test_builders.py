@@ -72,7 +72,7 @@ from rmimport.records import (
     REL_UNKNOWN,
     NoteRecord,
 )
-from rmimport.rmdate import RmDate
+from rmimport.rmdate import RmDate, parse_date
 
 from .fixture import build_rmtree
 
@@ -696,6 +696,19 @@ class TestDateConversion(unittest.TestCase):
 
     def test_a_date_with_no_year_at_all_is_empty(self):
         date = to_gramps_date(RmDate())
+        self.assertTrue(date.is_empty())
+
+    def test_a_range_with_no_end_does_not_carry_a_nonsense_year(self):
+        # RootsMagic leaves the second date's bits empty when it
+        # records no second date, and empty bits read back as ten
+        # thousand years before the present. Gramps would take that
+        # for the end of the range.
+        date = to_gramps_date(parse_date("", (1920 + 10000) << 49 | 15))
+        self.assertEqual(date.get_year(), 1920)
+        self.assertEqual(date.get_stop_ymd(), (0, 0, 0))
+
+    def test_a_date_read_from_the_sort_date_alone_is_not_ten_thousand_years_ago(self):
+        date = to_gramps_date(parse_date("", 15))
         self.assertTrue(date.is_empty())
 
 

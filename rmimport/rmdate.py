@@ -660,15 +660,21 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
     starts at bit 49, the month at bit 45, the day at bit 39, the
     second date's day, month and year follow, and the modifier code is
     in the lowest ten bits.
+
+    A field RootsMagic left empty reads back as ten thousand years
+    before the present, so an empty field is taken as no year rather
+    than as a year that far back.
     """
     if not sort_date or sort_date == NO_SORT_DATE:
         # No date at all. RootsMagic writes a single dot for that.
         return RmDate(text=original if original != "." else "")
 
-    year = ((sort_date >> 49) & 0xFFFF) - 10000
+    year_bits = (sort_date >> 49) & 0xFFFF
+    year = year_bits - 10000
     month = (sort_date >> 45) & 0xF
     day = (sort_date >> 39) & 0x3F
-    stop_year = ((sort_date >> 20) & 0x3FFF) - 10000
+    stop_year_bits = (sort_date >> 20) & 0x3FFF
+    stop_year = stop_year_bits - 10000
     stop_month = (sort_date >> 16) & 0xF
     stop_day = (sort_date >> 10) & 0x3F
     flag = sort_date & 0x3FF
@@ -683,9 +689,19 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
         stop_month = 0
     if stop_day == 63:
         stop_day = 0
-    if stop_year == NO_YEAR:
+
+    # A year field RootsMagic did not fill in reads back as ten
+    # thousand years before the present: the bits are empty and the
+    # offset is 10000. An empty field means no year, and a year
+    # RootsMagic wrote is never that far back.
+    if stop_year_bits == 0:
+        # No second date at all, so the range has no end.
         stop_year = 0
-    if year == NO_YEAR:
+    elif stop_year == NO_YEAR:
+        stop_year = 0
+    if year_bits == 0:
+        year = 0
+    elif year == NO_YEAR:
         # RootsMagic writes 6383 in the year of a date it knows the
         # month and the day of but not the year of.
         year = 0
@@ -697,7 +713,10 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
         modifier = MOD_NONE
 
     if not year and not month and not day:
-        return RmDate(modifier=MOD_TEXT, text=original)
+        # No date in the SortDate either. RootsMagic's "." is its "no
+        # date" marker rather than a date, so it does not come across
+        # as one.
+        return RmDate(text=original if original != "." else "")
 
     text_out = word + _render(year, month, day, False, year < 0)
     return RmDate(

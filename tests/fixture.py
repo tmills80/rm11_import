@@ -188,6 +188,7 @@ def build_rmtree(
     two_links: bool = False,
     citation_on_source: bool = False,
     citation_on_citation: bool = False,
+    sort_date_range: bool = False,
 ) -> Path:
     """Write a synthetic RootsMagic database and return its path.
 
@@ -213,6 +214,10 @@ def build_rmtree(
     citation_on_citation
         Whether to write a citation attached to another citation and to
         nothing else. Gramps citations cannot own citations either.
+    sort_date_range
+        Whether to write an event whose Date column is empty, so that
+        the SortDate alone holds it, and whose SortDate holds a range
+        with no second date.
 
     Returns
     -------
@@ -230,6 +235,7 @@ def build_rmtree(
             two_links,
             citation_on_source,
             citation_on_citation,
+            sort_date_range,
         )
         connection.commit()
     finally:
@@ -244,6 +250,7 @@ def _seed(
     two_links: bool = False,
     citation_on_source: bool = False,
     citation_on_citation: bool = False,
+    sort_date_range: bool = False,
 ) -> None:
     """Fill the database with the tree described in the module docstring."""
     cursor = connection.cursor()
@@ -448,6 +455,16 @@ def _seed(
         "'DR+18590000..+19550000.A', ?, 1)",
         (sort_date(1859, 0, 0, 1955, 0, 0, 15),),
     )
+    if sort_date_range:
+        # Event 13: a range whose Date column is empty, so the
+        # SortDate alone holds it. RootsMagic leaves the second
+        # date's bits empty, and empty bits read back as ten
+        # thousand years before the present.
+        cursor.execute(
+            "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+            "Date, SortDate, IsPrimary) VALUES (13, 18, 0, 3, '', ?, 0)",
+            (sort_date(1920, 0, 0, 0, 0, 0, 15),),
+        )
 
     # --- sources, citations ---------------------------------------------
     # The source's own detail fields: the master source's author and

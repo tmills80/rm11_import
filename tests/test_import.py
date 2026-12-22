@@ -27,6 +27,7 @@ import unittest
 from pathlib import Path
 
 from gramps.gen.lib.childreftype import ChildRefType
+from gramps.gen.lib.date import Date
 from gramps.gen.lib.nametype import NameType
 from gramps.gen.lib.styledtexttagtype import StyledTextTagType
 from gramps.gen.user import User
@@ -656,6 +657,51 @@ class TestDanglingPlaceReference(unittest.TestCase):
         events = [self.db.get_event_from_handle(h) for h in self.db.get_event_handles()]
         birth = next(e for e in events if e.get_type() == e.type.BIRTH)
         self.assertEqual(birth.get_place_handle(), "")
+
+
+class TestRangeFromSortDate(unittest.TestCase):
+    """A range whose only record is the SortDate.
+
+    RootsMagic leaves the second date's bits empty when it records no
+    second date, and empty bits read back as ten thousand years before
+    the present. That is what would become the end of the range in
+    Gramps.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_range_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree", sort_date_range=True
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def event(self):
+        """The imported event that came from the SortDate."""
+        for handle in self.db.get_event_handles():
+            event = self.db.get_event_from_handle(handle)
+            values = [attr.get_value() for attr in event.get_attribute_list()]
+            if "Event:13" in values:
+                return event
+        return None
+
+    def test_the_event_lands_in_the_tree(self):
+        self.assertIsNotNone(self.event())
+
+    def test_the_range_does_not_end_ten_thousand_years_ago(self):
+        date = self.event().get_date_object()
+        self.assertEqual(date.get_year(), 1920)
+        self.assertEqual(date.get_stop_ymd(), (0, 0, 0))
+
+    def test_the_range_is_still_a_range(self):
+        date = self.event().get_date_object()
+        self.assertEqual(date.get_modifier(), Date.MOD_RANGE)
 
 
 class TestNoteLinks(unittest.TestCase):

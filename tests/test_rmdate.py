@@ -341,6 +341,44 @@ class TestParseDate(unittest.TestCase):
         parsed = parse_date("", 16383 << 49 | (1 << 45) | (13 << 39) | 12)
         self.assertEqual((parsed.year, parsed.month, parsed.day), (0, 1, 13))
 
+    def test_a_range_read_from_the_sort_date_has_no_end(self):
+        # RootsMagic leaves the second date's bits empty when it
+        # records no second date, and empty bits read back as ten
+        # thousand years before the present. That would be the end of
+        # the range.
+        parsed = parse_date("", (1920 + 10000) << 49 | 15)
+        self.assertEqual(parsed.modifier, MOD_RANGE)
+        self.assertEqual(parsed.year, 1920)
+        self.assertEqual(parsed.stop_year, 0)
+
+    def test_a_span_read_from_the_sort_date_has_no_end(self):
+        parsed = parse_date("", (1920 + 10000) << 49 | 18)
+        self.assertEqual(parsed.modifier, MOD_SPAN)
+        self.assertEqual(parsed.stop_year, 0)
+
+    def test_a_range_read_from_the_sort_date_keeps_its_second_date(self):
+        # The end of the range is still read when RootsMagic packed one.
+        parsed = parse_date("", (1920 + 10000) << 49 | (1930 + 10000) << 20 | 15)
+        self.assertEqual(parsed.stop_year, 1930)
+
+    def test_a_bc_year_read_from_the_sort_date_is_still_a_bc_year(self):
+        # RootsMagic packs a year before the present as 10000 minus
+        # the year, so the empty bits are the only thing that means
+        # "no year".
+        parsed = parse_date("", (10000 - 1891) << 49 | 12)
+        self.assertEqual(parsed.year, -1891)
+
+    def test_an_unset_first_date_is_not_ten_thousand_years_ago(self):
+        parsed = parse_date("", 15)
+        self.assertEqual(parsed.year, 0)
+        self.assertTrue(parsed.is_empty)
+
+    def test_the_no_date_marker_does_not_become_a_date(self):
+        # RootsMagic's "." is its "no date" marker, not a date.
+        parsed = parse_date(".", 15)
+        self.assertTrue(parsed.is_empty)
+        self.assertEqual(parsed.text, "")
+
     def test_the_date_code_wins_over_the_sort_date(self):
         parsed = parse_date(
             "D.+18400612..+00000000..",
