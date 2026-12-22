@@ -646,6 +646,72 @@ class TestDanglingPlaceReference(unittest.TestCase):
         self.assertEqual(birth.get_place_handle(), "")
 
 
+class TestNoteLinks(unittest.TestCase):
+    """A note with two links to two addresses.
+
+    A Gramps tag carries one value over every range it holds, so two
+    links to two addresses need a tag each. One tag for both would send
+    the first link to the second one's address.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_links_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree", two_links=True
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def linked_note(self, db):
+        """The note with the two links in it."""
+        notes = [db.get_note_from_handle(h) for h in db.get_note_handles()]
+        return next(
+            n
+            for n in notes
+            if any(
+                tag.name == StyledTextTagType.LINK
+                for tag in n.get_styledtext().get_tags()
+            )
+        )
+
+    def test_each_link_keeps_its_own_address(self):
+        tags = self.linked_note(self.db).get_styledtext().get_tags()
+        self.assertEqual(len(tags), 2)
+        self.assertEqual(
+            [tag.value for tag in tags],
+            ["http://one.example/x", "http://two.example/y"],
+        )
+
+    def test_gramps_sees_both_addresses(self):
+        urls = [
+            value
+            for domain, kind, prop, value in self.linked_note(self.db).get_links()
+            if domain == "external"
+        ]
+        self.assertEqual(sorted(urls), ["http://one.example/x", "http://two.example/y"])
+
+    def test_the_addresses_survive_a_reopen(self):
+        # The note is written to disk, so the tags have to come back
+        # with their own addresses rather than with the last one.
+        self.db.close()
+        reopened = make_tree(self.db_dir)
+        try:
+            tags = self.linked_note(reopened).get_styledtext().get_tags()
+            self.assertEqual(
+                sorted(tag.value for tag in tags),
+                ["http://one.example/x", "http://two.example/y"],
+            )
+        finally:
+            reopened.close()
+            self.db = make_tree(self.db_dir)
+
+
 class TestParentChildRelations(unittest.TestCase):
     """Every RootsMagic relationship code lands in a real Gramps tree."""
 

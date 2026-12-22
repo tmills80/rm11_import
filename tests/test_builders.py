@@ -70,6 +70,7 @@ from rmimport.records import (
     REL_SEALED,
     REL_STEP,
     REL_UNKNOWN,
+    NoteRecord,
 )
 from rmimport.rmdate import RmDate
 
@@ -624,6 +625,40 @@ class TestNote(BuilderTestCase):
         self.assertEqual(note.get(), "An event note")
         tags = note.get_styledtext().get_tags()
         self.assertEqual(tags[0].name, StyledTextTagType.ITALIC)
+
+    def test_two_links_keep_their_own_addresses(self):
+        # A Gramps tag carries one value over every range it holds, so
+        # two links to two addresses need a tag each. One tag for both
+        # would send the first link to the second one's address.
+        record = NoteRecord(
+            note_type="Person Note",
+            text='see <a href="http://one.example/x">one</a> and '
+            '<a href="http://two.example/y">two</a>',
+        )
+        handle = self.handles.note_handle(record.note_type, record.text)
+        note = build_note(record, handle)
+        tags = note.get_styledtext().get_tags()
+        self.assertEqual(len(tags), 2)
+        self.assertEqual(
+            [(tag.value, tag.ranges) for tag in tags],
+            [
+                ("http://one.example/x", [(4, 7)]),
+                ("http://two.example/y", [(12, 15)]),
+            ],
+        )
+
+    def test_two_links_to_one_address_share_a_tag(self):
+        record = NoteRecord(
+            note_type="Person Note",
+            text='see <a href="http://one.example/x">one</a> and '
+            '<a href="http://one.example/x">two</a>',
+        )
+        handle = self.handles.note_handle(record.note_type, record.text)
+        note = build_note(record, handle)
+        tags = note.get_styledtext().get_tags()
+        self.assertEqual(len(tags), 1)
+        self.assertEqual(tags[0].value, "http://one.example/x")
+        self.assertEqual(tags[0].ranges, [(4, 7), (12, 15)])
 
     def test_the_note_carries_the_handle_its_owners_point_at(self):
         # A note added without a handle is given a fresh one by the

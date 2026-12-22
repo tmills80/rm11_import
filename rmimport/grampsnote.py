@@ -72,29 +72,55 @@ def build_styled_text(markup: str) -> StyledText:
     # Group the ranges by style: one Gramps tag per style, holding
     # every range for that style.
     by_style: dict[str, list[tuple[int, int]]] = {}
-    link_urls: dict[str, str] = {}
+    # A link's address belongs to the range it covers, so the link
+    # ranges are kept with their addresses rather than pooled.
+    link_ranges: list[tuple[tuple[int, int], str]] = []
     for span in resolved.spans:
         name = STYLE_NAMES.get(span.style)
         if not name:
             continue
         by_style.setdefault(name, []).append((span.start, span.end))
-        if name == "link" and span.value:
-            link_urls[name] = span.value
+        if name == "link":
+            link_ranges.append(((span.start, span.end), span.value))
 
     tags: list[StyledTextTag] = []
     for name, ranges in by_style.items():
+        if name == "link":
+            tags.extend(_link_tags(link_ranges))
+            continue
         tag = StyledTextTag()
         # ``set_from_xml_str`` matches on the *English* style name, so
         # the tag is the same whatever locale Gramps is running in.
         tag.name.set_from_xml_str(name)
-        if name == "link":
-            tag.value = link_urls.get(name, "")
-        else:
-            tag.value = True
+        tag.value = True
         tag.ranges = ranges
         tags.append(tag)
 
     return StyledText(text, tags)
+
+
+def _link_tags(links: list[tuple[tuple[int, int], str]]) -> list[StyledTextTag]:
+    """One Gramps tag per address a note links to.
+
+    A Gramps tag carries one value over every range it holds, so the
+    ranges that share an address go into one tag and a note with two
+    different links gets a tag for each. One tag for both would send
+    the first link to the second one's address.
+    """
+    by_url: dict[str, list[tuple[int, int]]] = {}
+    for (start, end), url in links:
+        by_url.setdefault(url, []).append((start, end))
+
+    tags: list[StyledTextTag] = []
+    for url, ranges in by_url.items():
+        tag = StyledTextTag()
+        # ``set_from_xml_str`` matches on the *English* style name, so
+        # the tag is the same whatever locale Gramps is running in.
+        tag.name.set_from_xml_str("link")
+        tag.value = url
+        tag.ranges = ranges
+        tags.append(tag)
+    return tags
 
 
 def build_note(markup: str, note_type: str) -> Note:

@@ -185,6 +185,7 @@ def build_rmtree(
     *,
     parent_only_via_site: bool = False,
     dangling_place: bool = False,
+    two_links: bool = False,
 ) -> Path:
     """Write a synthetic RootsMagic database and return its path.
 
@@ -201,6 +202,9 @@ def build_rmtree(
     dangling_place
         Whether to write an event that points at a place id the
         database does not hold.
+    two_links
+        Whether to write John's note as one with two links to two
+        addresses rather than one with bold text in it.
 
     Returns
     -------
@@ -211,7 +215,7 @@ def build_rmtree(
     connection = sqlite3.connect(path)
     try:
         connection.executescript(SCHEMA)
-        _seed(connection, parent_only_via_site, dangling_place)
+        _seed(connection, parent_only_via_site, dangling_place, two_links)
         connection.commit()
     finally:
         connection.close()
@@ -222,6 +226,7 @@ def _seed(
     connection: sqlite3.Connection,
     parent_only_via_site: bool = False,
     dangling_place: bool = False,
+    two_links: bool = False,
 ) -> None:
     """Fill the database with the tree described in the module docstring."""
     cursor = connection.cursor()
@@ -243,9 +248,17 @@ def _seed(
 
     # --- people ---------------------------------------------------------
     # Sex: 0 = male, 1 = female, 2 = unknown.
+    # John's note holds two links to two addresses, so that a note with
+    # more than one link is exercised end to end.
+    john_note = (
+        'see <a href="http://one.example/x">one</a> and '
+        '<a href="http://two.example/y">two</a>'
+        if two_links
+        else "John's <b>own</b> note"
+    )
     people = [
         # (id, unique id, sex, living, private, note)
-        (1, "RM-UUID-1", 0, 0, 0, "John's <b>own</b> note"),
+        (1, "RM-UUID-1", 0, 0, 0, john_note),
         (2, "RM-UUID-2", 1, 0, 0, ""),
         (3, "RM-UUID-3", 1, 1, 0, ""),
         (4, "RM-UUID-4", 2, 0, 1, "A private person"),
