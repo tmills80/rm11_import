@@ -316,6 +316,77 @@ class TestReadTree(unittest.TestCase):
         self.assertNotIn("citations with no owner", self.tree.dropped)
 
 
+class TestPlaceDetailParent(unittest.TestCase):
+    """A place detail whose parent no event names.
+
+    The only reference to the master place is the *detail's* site, so
+    the parent has to come across with the detail — otherwise the
+    detail arrives with no parent, and the parent place itself is
+    missing from the tree.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_parent_")
+        cls.path = build_rmtree(
+            Path(cls._dir.name) / "fixture.rmtree", parent_only_via_site=True
+        )
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def test_the_parent_place_comes_across(self):
+        place_ids = {p.place_id for p in self.tree.places}
+        self.assertEqual(place_ids, {1, 3})
+
+    def test_the_detail_knows_its_parent(self):
+        detail = next(p for p in self.tree.places if p.place_id == 3)
+        self.assertEqual(detail.parent_place_id, 1)
+
+    def test_the_parent_is_a_place_that_is_imported(self):
+        # A parent that is not imported is a parent the detail cannot
+        # point at.
+        places = {p.place_id for p in self.tree.places}
+        detail = next(p for p in self.tree.places if p.place_id == 3)
+        self.assertIn(detail.parent_place_id, places)
+
+    def test_no_place_is_reported_as_dropped(self):
+        # The parent came across, so no place was lost.
+        self.assertNotIn(
+            "places that are referred to but not in the database", self.tree.dropped
+        )
+
+
+class TestDanglingPlaceReference(unittest.TestCase):
+    """An event that points at a place the database does not hold."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_dangling_")
+        cls.path = build_rmtree(
+            Path(cls._dir.name) / "fixture.rmtree", dangling_place=True
+        )
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def test_the_reference_is_counted(self):
+        # The reference goes nowhere, so it is said out loud rather than
+        # lost.
+        self.assertEqual(
+            self.tree.dropped["places that are referred to but not in the database"],
+            1,
+        )
+
+    def test_the_places_that_are_there_still_come_across(self):
+        place_ids = {p.place_id for p in self.tree.places}
+        self.assertEqual(place_ids, {1})
+
+
 class TestUnreadableCitationDetails(unittest.TestCase):
     """A detail blob the importer cannot read is counted, not lost."""
 

@@ -557,6 +557,95 @@ class TestImportIntoDatabase(ImportTestCase):
             self.db = make_tree(self.db_dir)
 
 
+class TestPlaceDetailParent(unittest.TestCase):
+    """A place detail whose parent no event names.
+
+    The only reference to the master place is the *detail's* site, so
+    the parent has to come across with the detail — otherwise the
+    detail arrives with no parent, and the parent place itself is
+    missing from the tree.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_place_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree", parent_only_via_site=True
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def test_the_parent_place_lands_in_the_tree(self):
+        places = [self.db.get_place_from_handle(h) for h in self.db.get_place_handles()]
+        titles = {p.get_title() for p in places}
+        self.assertIn("Bristol, England", titles)
+        self.assertIn("12 Bridge Street, Bristol", titles)
+
+    def test_the_detail_is_enclosed_by_its_parent(self):
+        places = {
+            h: self.db.get_place_from_handle(h) for h in self.db.get_place_handles()
+        }
+        detail = next(
+            p for p in places.values() if p.get_title().startswith("12 Bridge")
+        )
+        refs = detail.get_placeref_list()
+        self.assertEqual(len(refs), 1)
+        parent = self.db.get_place_from_handle(refs[0].get_reference_handle())
+        self.assertEqual(parent.get_title(), "Bristol, England")
+
+    def test_the_parent_reference_resolves(self):
+        places = {
+            h: self.db.get_place_from_handle(h) for h in self.db.get_place_handles()
+        }
+        for place in places.values():
+            for ref in place.get_placeref_list():
+                self.assertIn(ref.get_reference_handle(), places)
+
+    def test_no_place_is_reported_as_dropped(self):
+        # The parent came across, so no place was lost.
+        self.assertNotIn(
+            "places that are referred to but not in the database", self.info.notes
+        )
+
+
+class TestDanglingPlaceReference(unittest.TestCase):
+    """An event that points at a place the database does not hold."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_dangling_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree", dangling_place=True
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def test_the_import_still_finishes(self):
+        self.assertEqual(self.db.get_number_of_people(), 4)
+
+    def test_the_reference_is_counted(self):
+        self.assertEqual(
+            self.info.notes["places that are referred to but not in the database"], "1"
+        )
+
+    def test_the_event_points_at_no_place(self):
+        # The place is not in the tree, so the event must not point at
+        # something that is not there.
+        events = [self.db.get_event_from_handle(h) for h in self.db.get_event_handles()]
+        birth = next(e for e in events if e.get_type() == e.type.BIRTH)
+        self.assertEqual(birth.get_place_handle(), "")
+
+
 class TestParentChildRelations(unittest.TestCase):
     """Every RootsMagic relationship code lands in a real Gramps tree."""
 

@@ -193,7 +193,9 @@ def read_tree(rmtree_path: str | Path) -> Tree:
     * **Places** — those an imported event refers to, plus the master
       record behind each of those. RM's master places are canonical
       duplicates, not a hierarchy, so they are brought along to give
-      the title a canonical spelling rather than to be displayed.
+      the title a canonical spelling rather than to be displayed. A
+      place *detail* brings the place it sits inside with it, whether
+      or not an event names that place.
     * **Citations and sources** — all of them. A citation no owner
       points at is still research the researcher did, so it is
       imported and reported rather than dropped.
@@ -653,6 +655,13 @@ def _load_places(
     RootsMagic's own coordinate storage is a fixed-point integer
     scaled by ten million, so ``Latitude`` is divided by 10,000,000 to
     get decimal degrees.
+
+    A place detail brings the place it sits inside with it, whether or
+    not an event names that place. The detail is a site inside the
+    place, and Gramps records that with a place reference from the
+    detail to its parent — so a parent no event names would otherwise
+    be left out of the tree, and the detail would arrive with no
+    parent at all.
     """
     referenced: set[int] = set()
     for event in events:
@@ -699,14 +708,21 @@ def _load_places(
         for e in events
     ]
 
-    keep = {canonical[e.place_id] for e in events if e.place_id} | {
-        canonical[e.site_id] for e in events if e.site_id
+    # A place the tree refers to but the database does not hold has
+    # no canonical form, so it is looked up the same way as above: it
+    # stays as it is, and the reference goes nowhere.
+    keep = {canonical.get(e.place_id, e.place_id) for e in events if e.place_id} | {
+        canonical.get(e.site_id, e.site_id) for e in events if e.site_id
     }
+    keep = _with_parent_places(keep, rows, canonical)
 
     out: list[PlaceRecord] = []
     for place_id in sorted(keep):
         row = rows.get(place_id)
         if row is None:
+            # The tree points at a place the database does not hold, so
+            # the reference goes nowhere. Counted rather than lost.
+            dropped["places that are referred to but not in the database"] += 1
             continue
         note_text = row["Note"] or ""
         if note_text:
@@ -728,6 +744,37 @@ def _load_places(
                 parent_place_id=parent,
             )
         )
+    return out
+
+
+def _with_parent_places(
+    keep: set[int], rows: dict[int, sqlite3.Row], canonical: dict[int, int]
+) -> set[int]:
+    """The places to import, plus the parent of every place detail.
+
+    A place detail is a site inside a place, and RootsMagic records
+    the place it belongs to as the detail's master. Gramps records the
+    same idea as a place reference from the detail to its parent, so
+    the parent has to come across as well: a parent no event names
+    would otherwise be left out of the tree, and the detail would
+    arrive with no parent.
+
+    The parent is the canonical form of the master, so a detail whose
+    master duplicates another place ends up enclosed by the place that
+    is actually imported.
+    """
+    out = set(keep)
+    pending = list(out)
+    while pending:
+        row = rows.get(pending.pop())
+        if row is None:
+            continue
+        if row["PlaceType"] != PLACE_TYPE_DETAIL or not row["MasterID"]:
+            continue
+        parent = canonical.get(row["MasterID"], row["MasterID"])
+        if parent and parent not in out:
+            out.add(parent)
+            pending.append(parent)
     return out
 
 

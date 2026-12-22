@@ -180,13 +180,27 @@ CREATE TABLE AddressLinkTable (
 """
 
 
-def build_rmtree(path: str | Path) -> Path:
+def build_rmtree(
+    path: str | Path,
+    *,
+    parent_only_via_site: bool = False,
+    dangling_place: bool = False,
+) -> Path:
     """Write a synthetic RootsMagic database and return its path.
 
     Parameters
     ----------
     path
         Where to write the file.
+    parent_only_via_site
+        Whether to write the tree so that the only reference to the
+        master place is the *detail's* site. An event that names a
+        place detail names the place the detail sits inside only
+        through that detail, and the parent place then has to come
+        across with it.
+    dangling_place
+        Whether to write an event that points at a place id the
+        database does not hold.
 
     Returns
     -------
@@ -197,14 +211,18 @@ def build_rmtree(path: str | Path) -> Path:
     connection = sqlite3.connect(path)
     try:
         connection.executescript(SCHEMA)
-        _seed(connection)
+        _seed(connection, parent_only_via_site, dangling_place)
         connection.commit()
     finally:
         connection.close()
     return path
 
 
-def _seed(connection: sqlite3.Connection) -> None:
+def _seed(
+    connection: sqlite3.Connection,
+    parent_only_via_site: bool = False,
+    dangling_place: bool = False,
+) -> None:
     """Fill the database with the tree described in the module docstring."""
     cursor = connection.cursor()
 
@@ -297,14 +315,28 @@ def _seed(connection: sqlite3.Connection) -> None:
     )
 
     # --- events ---------------------------------------------------------
+    # The place an event names directly, unless the tree is written so
+    # that the master place is reached only through the detail, or so
+    # that the event points at a place the database does not hold. An
+    # event that points at a missing place has no site either, or the
+    # site would stand in for the place it names.
+    if dangling_place:
+        direct_place = 99
+        site = 0
+    elif parent_only_via_site:
+        direct_place = 0
+        site = 3
+    else:
+        direct_place = 2
+        site = 3
     # Event 1: John's birth, at the duplicate place 2, with the detail
     # (site) 3 attached.
     cursor.execute(
         "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
         "PlaceID, SiteID, Date, SortDate, IsPrimary, Details, Note) "
-        "VALUES (1, 1, 0, 1, 2, 3, 'D.+19000101..+00000000..', ?, 1, "
+        "VALUES (1, 1, 0, 1, ?, ?, 'D.+19000101..+00000000..', ?, 1, "
         "'Born at home', 'An <i>event</i> note')",
-        (sort_date(1900, 1, 1),),
+        (direct_place, site, sort_date(1900, 1, 1)),
     )
     # Event 2: John's occupation, with a range date.
     cursor.execute(
@@ -324,8 +356,8 @@ def _seed(connection: sqlite3.Connection) -> None:
     cursor.execute(
         "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
         "Date, SortDate, IsPrimary, PlaceID) "
-        "VALUES (4, 300, 1, 1, 'D.+19250610..+00000000..', ?, 1, 1)",
-        (sort_date(1925, 6, 10),),
+        "VALUES (4, 300, 1, 1, 'D.+19250610..+00000000..', ?, 1, ?)",
+        (sort_date(1925, 6, 10), 0 if parent_only_via_site else 1),
     )
     # Event 5: a custom RootsMagic fact type, with no Gramps equivalent.
     cursor.execute(
