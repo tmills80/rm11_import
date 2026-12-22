@@ -787,6 +787,58 @@ class TestImportErrorsAreNotMasked(unittest.TestCase):
         self.assertEqual(self.db.get_number_of_people(), 4)
 
 
+class TestCitationsGrampsCannotHold(unittest.TestCase):
+    """The citation attachments Gramps cannot hold are counted.
+
+    RootsMagic attaches a citation to a source, and to another
+    citation. Gramps can do neither, so those attachments are lost —
+    and the import report says how many were lost, rather than the
+    loss passing in silence.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_citations_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree",
+            citation_on_source=True,
+            citation_on_citation=True,
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def test_the_report_counts_the_attachments_gramps_cannot_hold(self):
+        self.assertEqual(
+            self.info.notes[
+                "citations attached to a source (Gramps sources cannot own citations)"
+            ],
+            "1",
+        )
+        self.assertEqual(
+            self.info.notes[
+                "citations attached to another citation "
+                "(Gramps citations cannot own citations)"
+            ],
+            "1",
+        )
+
+    def test_the_citations_come_across(self):
+        # The attachment is lost; the citation is the researcher's work
+        # and comes across.
+        self.assertEqual(self.db.get_number_of_citations(), 3)
+
+    def test_the_source_carries_no_citation(self):
+        # Gramps has no place for the attachment, so the source owns no
+        # citation. That is why the count is in the report.
+        source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
+        self.assertEqual(source.get_citation_list(), [])
+
+
 class TestParentChildRelations(unittest.TestCase):
     """Every RootsMagic relationship code lands in a real Gramps tree."""
 

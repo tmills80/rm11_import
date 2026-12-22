@@ -195,7 +195,10 @@ the number of living people is reported rather than guessed at.
   the source template left unnamed has no type to come across as. The
   count of those is in the import report.
 - **A citation attached to a source loses that attachment.** Gramps
-  sources cannot own citations. The citation itself still comes across.
+  sources cannot own citations. The citation itself still comes across,
+  and the count of those attachments is in the import report. A citation
+  attached to another citation is lost the same way, and counted the
+  same way.
 - **RootsMagic's place hierarchy is in the place name, not in a
   column.** There is no parent-place column in the RootsMagic schema
   to read a hierarchy from, so a place's name is carried across as

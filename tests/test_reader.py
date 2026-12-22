@@ -387,6 +387,60 @@ class TestDanglingPlaceReference(unittest.TestCase):
         self.assertEqual(place_ids, {1})
 
 
+class TestCitationsGrampsCannotHold(unittest.TestCase):
+    """Citations attached where Gramps cannot follow them.
+
+    RootsMagic attaches a citation to a source, and to another
+    citation. Gramps can do neither, so those attachments are lost —
+    and counted, rather than lost in silence.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_citations_")
+        cls.path = build_rmtree(
+            Path(cls._dir.name) / "fixture.rmtree",
+            citation_on_source=True,
+            citation_on_citation=True,
+        )
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def test_a_citation_attached_to_a_source_is_counted(self):
+        self.assertEqual(
+            self.tree.dropped[
+                "citations attached to a source (Gramps sources cannot own citations)"
+            ],
+            1,
+        )
+
+    def test_a_citation_attached_to_another_citation_is_counted(self):
+        self.assertEqual(
+            self.tree.dropped[
+                "citations attached to another citation "
+                "(Gramps citations cannot own citations)"
+            ],
+            1,
+        )
+
+    def test_the_citations_still_come_across(self):
+        # The attachment is lost; the citation is the researcher's work
+        # and comes across.
+        self.assertEqual(len(self.tree.citations), 3)
+
+    def test_the_attachment_is_kept_on_the_record(self):
+        # A citation attached to another citation is not a citation
+        # nothing points at, so the attachment is kept on the record.
+        citation = next(c for c in self.tree.citations if c.citation_id == 1)
+        self.assertEqual(citation.citation_ids, (3,))
+
+    def test_a_citation_nothing_points_at_is_still_counted(self):
+        self.assertNotIn("citations with no owner", self.tree.dropped)
+
+
 class TestUnreadableCitationDetails(unittest.TestCase):
     """A detail blob the importer cannot read is counted, not lost."""
 

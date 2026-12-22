@@ -40,7 +40,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from rmread import open_database
-from rmread.linktables import media_owner_map, walk_citation_links
+from rmread.linktables import CitationLinks, media_owner_map, walk_citation_links
 
 from .records import (
     RELATION_CODES,
@@ -222,7 +222,7 @@ def read_tree(rmtree_path: str | Path) -> Tree:
         media = _load_media(con, dropped)
         repositories = _load_repositories(con, notes, dropped)
 
-        _attach_citations(con, people, families, events, sources, citations)
+        _attach_citations(con, people, families, events, sources, citations, dropped)
         _attach_media(con, people, families, events, sources, citations, media)
         _attach_repository_ids(con, sources, repositories)
 
@@ -1188,6 +1188,7 @@ def _attach_citations(
     events: list[EventRecord],
     sources: list[SourceRecord],
     citations: list[CitationRecord],
+    dropped: dict[str, int],
 ) -> None:
     """Attach ``CitationID``s to their owners.
 
@@ -1195,8 +1196,14 @@ def _attach_citations(
     two out-of-enum person-level owner types (7 and 19) into the
     person bucket — dropping them cost 33 attributions in a 429-person
     tree, and four citations that were reachable only through them.
+
+    Two of RootsMagic's attachments have no Gramps equivalent, and are
+    counted rather than lost — see
+    :func:`_count_unholdable_citations`.
     """
     links = walk_citation_links(con)
+
+    _count_unholdable_citations(links, citations, dropped)
 
     def _by_id(records, attr):
         return {getattr(r, attr): r for r in records}
@@ -1205,6 +1212,7 @@ def _attach_citations(
     families_by_id = _by_id(families, "family_id")
     events_by_id = _by_id(events, "event_id")
     sources_by_id = _by_id(sources, "source_id")
+    citations_by_id = _by_id(citations, "citation_id")
 
     for pid, cids in links["Person"].items():
         rec = people_by_id.get(pid)
@@ -1222,6 +1230,13 @@ def _attach_citations(
         rec = sources_by_id.get(sid)
         if rec is not None:
             sources_by_id[sid] = _replace(rec, citation_ids=tuple(cids))
+    # A citation attached to another citation is kept on the record, so
+    # that the citation is not mistaken for one nothing points at. The
+    # attachment itself cannot be carried across.
+    for cid, cids in links["Citation"].items():
+        rec = citations_by_id.get(cid)
+        if rec is not None:
+            citations_by_id[cid] = _replace(rec, citation_ids=tuple(cids))
 
     # Replace the lists in place so the caller's lists see the new
     # records. The dataclasses are frozen, so this is a rebuild.
@@ -1229,6 +1244,7 @@ def _attach_citations(
     families[:] = list(families_by_id.values())
     events[:] = list(events_by_id.values())
     sources[:] = list(sources_by_id.values())
+    citations[:] = list(citations_by_id.values())
 
 
 def _attach_media(
@@ -1291,6 +1307,40 @@ def _attach_repository_ids(
     ]
 
 
+def _count_unholdable_citations(
+    links: CitationLinks, citations: list[CitationRecord], dropped: dict[str, int]
+) -> None:
+    """Count the citation attachments Gramps cannot carry.
+
+    RootsMagic attaches a citation to a source, and to another
+    citation. Gramps can do neither: a Gramps source cannot own
+    citations, and neither can a Gramps citation. The citation itself
+    still comes across — it is the researcher's work — but the
+    attachment is lost, so it is counted and the import report says so.
+
+    A citation attached to a source that also has another owner keeps
+    that owner in Gramps; only the attachment to the source is lost.
+    """
+    known = {c.citation_id for c in citations}
+
+    on_sources = {
+        cid for cids in links["Source"].values() for cid in cids if cid in known
+    }
+    if on_sources:
+        dropped[
+            "citations attached to a source (Gramps sources cannot own citations)"
+        ] = len(on_sources)
+
+    on_citations = {
+        cid for cids in links["Citation"].values() for cid in cids if cid in known
+    }
+    if on_citations:
+        dropped[
+            "citations attached to another citation "
+            "(Gramps citations cannot own citations)"
+        ] = len(on_citations)
+
+
 def _replace(record, **changes):
     """A frozen dataclass copy with some fields changed."""
     import dataclasses
@@ -1317,6 +1367,11 @@ def _count_orphans(
     """
     linked_citations: set[int] = set()
     for record in list(people) + list(families) + list(events) + list(sources):
+        linked_citations.update(record.citation_ids)
+    # A citation attached to another citation has an owner in
+    # RootsMagic, even though Gramps cannot carry that attachment, so it
+    # is not an orphan. The attachment is counted instead.
+    for record in citations:
         linked_citations.update(record.citation_ids)
 
     orphan_citations = [c for c in citations if c.citation_id not in linked_citations]

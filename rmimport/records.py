@@ -280,6 +280,10 @@ class CitationRecord:
     quality: str = ""
     is_private: bool = False
     media_ids: tuple[int, ...] = ()
+    #: ``CitationID``s attached to this citation. RootsMagic can
+    #: attach a citation to another citation; Gramps cannot, so the
+    #: importer counts those attachments rather than carrying them.
+    citation_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

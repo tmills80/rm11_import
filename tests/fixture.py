@@ -186,6 +186,8 @@ def build_rmtree(
     parent_only_via_site: bool = False,
     dangling_place: bool = False,
     two_links: bool = False,
+    citation_on_source: bool = False,
+    citation_on_citation: bool = False,
 ) -> Path:
     """Write a synthetic RootsMagic database and return its path.
 
@@ -205,6 +207,12 @@ def build_rmtree(
     two_links
         Whether to write John's note as one with two links to two
         addresses rather than one with bold text in it.
+    citation_on_source
+        Whether to write a citation attached to the source and to
+        nothing else. Gramps sources cannot own citations.
+    citation_on_citation
+        Whether to write a citation attached to another citation and to
+        nothing else. Gramps citations cannot own citations either.
 
     Returns
     -------
@@ -215,7 +223,14 @@ def build_rmtree(
     connection = sqlite3.connect(path)
     try:
         connection.executescript(SCHEMA)
-        _seed(connection, parent_only_via_site, dangling_place, two_links)
+        _seed(
+            connection,
+            parent_only_via_site,
+            dangling_place,
+            two_links,
+            citation_on_source,
+            citation_on_citation,
+        )
         connection.commit()
     finally:
         connection.close()
@@ -227,6 +242,8 @@ def _seed(
     parent_only_via_site: bool = False,
     dangling_place: bool = False,
     two_links: bool = False,
+    citation_on_source: bool = False,
+    citation_on_citation: bool = False,
 ) -> None:
     """Fill the database with the tree described in the module docstring."""
     cursor = connection.cursor()
@@ -488,6 +505,29 @@ def _seed(
         "INSERT INTO CitationLinkTable (LinkID, CitationID, OwnerType, "
         "OwnerID, SortOrder) VALUES (2, 1, 7, 1, 1)",
     )
+    # A citation attached to the source and to nothing else. Gramps
+    # sources cannot own citations, so the attachment cannot come
+    # across.
+    if citation_on_source:
+        cursor.execute(
+            "INSERT INTO CitationTable (CitationID, OwnerType, SourceID) "
+            "VALUES (2, 3, 1)"
+        )
+        cursor.execute(
+            "INSERT INTO CitationLinkTable (LinkID, CitationID, OwnerType, "
+            "OwnerID, SortOrder) VALUES (3, 2, 3, 1, 1)"
+        )
+    # A citation attached to another citation and to nothing else.
+    # Gramps citations cannot own citations either.
+    if citation_on_citation:
+        cursor.execute(
+            "INSERT INTO CitationTable (CitationID, OwnerType, SourceID) "
+            "VALUES (3, 4, 1)"
+        )
+        cursor.execute(
+            "INSERT INTO CitationLinkTable (LinkID, CitationID, OwnerType, "
+            "OwnerID, SortOrder) VALUES (4, 3, 4, 1, 1)"
+        )
 
     # --- media ----------------------------------------------------------
     cursor.execute(
