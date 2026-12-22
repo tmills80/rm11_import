@@ -387,7 +387,31 @@ class TestParseDate(unittest.TestCase):
         self.assertEqual(parsed.year, 1900)
         self.assertEqual(parsed.modifier, MOD_NONE)
         self.assertTrue(parsed.unknown_modifier)
-        self.assertIn("unknown modifier", parsed.text)
+        self.assertEqual(parsed.text, "[unknown modifier] 1 May 1900")
+
+    def test_an_unknown_date_code_modifier_is_said_so_in_the_text(self):
+        # The same, for a date read from the date code rather than from
+        # the SortDate.
+        parsed = parse_date("DZ+19000501..+00000000..")
+        self.assertEqual(parsed.year, 1900)
+        self.assertEqual(parsed.modifier, MOD_NONE)
+        self.assertTrue(parsed.unknown_modifier)
+        self.assertEqual(parsed.text, "[unknown modifier] 1 May 1900")
+
+    def test_an_unknown_modifier_in_a_quaker_date_is_said_so(self):
+        parsed = parse_date("QZ+15881112..+00000000..")
+        self.assertTrue(parsed.unknown_modifier)
+        self.assertEqual(parsed.text, "[unknown modifier] 12da 11mo 1588")
+
+    def test_an_unknown_modifier_in_a_quarter_date_is_said_so(self):
+        parsed = parse_date("RZ+20140100..+00000000..")
+        self.assertTrue(parsed.unknown_modifier)
+        self.assertEqual(parsed.text, "[unknown modifier] Q1 2014")
+
+    def test_a_known_date_code_modifier_is_not_an_unknown_one(self):
+        parsed = parse_date("D.+19000501..+00000000..")
+        self.assertFalse(parsed.unknown_modifier)
+        self.assertEqual(parsed.text, "1 May 1900")
 
     def test_a_known_sort_date_modifier_is_not_an_unknown_one(self):
         parsed = parse_date("", (1900 + 10000) << 49 | (5 << 45) | (1 << 39) | 12)

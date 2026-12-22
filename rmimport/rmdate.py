@@ -211,7 +211,9 @@ NO_SORT_DATE = 9223372036854775807
 #: What a date's text says when RootsMagic recorded a modifier this
 #: importer does not know. RootsMagic's own word for it is not
 #: available — the modifier is a code the importer cannot read —
-#: so the date says so rather than passing for an ordinary one.
+#: so the date says so rather than passing for an ordinary one. It
+#: stands where the modifier's own word would stand, so that the
+#: text still reads as the date RootsMagic renders.
 UNKNOWN_MODIFIER_MARKER = "[unknown modifier]"
 
 
@@ -412,7 +414,19 @@ def parse_date(text: str, sort_date: int | None = None) -> RmDate:
 
     prefix = match.group("kind").upper()
     code = match.group("modifier")
-    modifier, modifier_word = _DIRECTIONAL.get(code, (MOD_NONE, ""))
+    if code in _DIRECTIONAL:
+        modifier, modifier_word = _DIRECTIONAL[code]
+        unknown_modifier = False
+    else:
+        # A modifier this importer does not know. The date is kept
+        # and the modifier is dropped, because Gramps has no
+        # equivalent for it, so the date says so where the
+        # modifier's own word would have stood, and the importer
+        # counts it. A code the importer does know is not unknown,
+        # even when the modifier it stands for is none at all: "."
+        # is an ordinary date.
+        modifier, modifier_word = MOD_NONE, f"{UNKNOWN_MODIFIER_MARKER} "
+        unknown_modifier = True
 
     double_year_1 = match.group("sep1") == "/"
     double_year_2 = match.group("sep2") == "/"
@@ -461,6 +475,7 @@ def parse_date(text: str, sort_date: int | None = None) -> RmDate:
             bc_2,
             qualifier_1,
             qualifier_2,
+            unknown_modifier=unknown_modifier,
         )
 
     if prefix == TYPE_QUARTER:
@@ -477,6 +492,7 @@ def parse_date(text: str, sort_date: int | None = None) -> RmDate:
             bc_2,
             qualifier_1,
             qualifier_2,
+            unknown_modifier=unknown_modifier,
         )
 
     qualifier_modifier, quality, qualifier_word = qualifier_1
@@ -509,6 +525,7 @@ def parse_date(text: str, sort_date: int | None = None) -> RmDate:
         double_year=double_year_1,
         stop_double_year=double_year_2,
         stop_qualifier=qualifier_2[2],
+        unknown_modifier=unknown_modifier,
     )
 
 
@@ -575,6 +592,8 @@ def _quaker_date(
     bc_2,
     qualifier_1,
     qualifier_2,
+    *,
+    unknown_modifier=False,
 ) -> RmDate:
     """A Quaker date, read as the Gregorian date it falls on.
 
@@ -613,6 +632,7 @@ def _quaker_date(
         stop_day=_day_in_month(stop_year, stop_month, stop_day),
         prefix=prefix,
         stop_qualifier=qualifier_2[2],
+        unknown_modifier=unknown_modifier,
     )
 
 
@@ -629,6 +649,8 @@ def _quarter_date(
     bc_2,
     qualifier_1,
     qualifier_2,
+    *,
+    unknown_modifier=False,
 ) -> RmDate:
     """A quarter date.
 
@@ -662,6 +684,7 @@ def _quarter_date(
         prefix=prefix,
         quarter=quarter,
         stop_qualifier=qualifier_2[2],
+        unknown_modifier=unknown_modifier,
     )
 
 
@@ -724,11 +747,11 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
     else:
         # A modifier this importer does not know. The date is kept and
         # the modifier is dropped, because Gramps has no equivalent for
-        # it, so the date says so in its text and the importer counts
-        # it. A modifier the importer does know is not unknown, even
-        # when the modifier it stands for is none at all: 12 is an
-        # ordinary date.
-        modifier, word = MOD_NONE, ""
+        # it, so the date says so where the modifier's own word would
+        # have stood, and the importer counts it. A modifier the
+        # importer does know is not unknown, even when the modifier it
+        # stands for is none at all: 12 is an ordinary date.
+        modifier, word = MOD_NONE, f"{UNKNOWN_MODIFIER_MARKER} "
         unknown_modifier = True
 
     if not year and not month and not day:
@@ -738,8 +761,6 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
         return RmDate(text=original if original != "." else "")
 
     text_out = word + _render(year, month, day, False, year < 0)
-    if unknown_modifier:
-        text_out += " " + UNKNOWN_MODIFIER_MARKER
     return RmDate(
         year=year,
         month=month,

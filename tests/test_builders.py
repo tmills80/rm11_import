@@ -720,7 +720,13 @@ class TestDateConversion(unittest.TestCase):
         )
         self.assertEqual(date.get_year(), 1900)
         self.assertEqual(date.get_modifier(), Date.MOD_NONE)
-        self.assertIn("unknown modifier", date.get_text())
+        self.assertEqual(date.get_text(), "[unknown modifier] 1 May 1900")
+
+    def test_an_unknown_date_code_modifier_is_dropped_and_the_date_says_so(self):
+        date = to_gramps_date(parse_date("DZ+19000501..+00000000.."))
+        self.assertEqual(date.get_year(), 1900)
+        self.assertEqual(date.get_modifier(), Date.MOD_NONE)
+        self.assertEqual(date.get_text(), "[unknown modifier] 1 May 1900")
 
 
 if __name__ == "__main__":
