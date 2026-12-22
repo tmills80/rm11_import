@@ -101,11 +101,16 @@ COORDINATE_SCALE = 10_000_000.0
 #: ``ActualText`` is the researcher's verbatim transcription — of the
 #: source for ``SourceTable``, of the specific citation for
 #: ``CitationTable``. Gramps' own type for both is "Source text".
+#:
+#: A RootsMagic address becomes a Gramps repository — it is the
+#: repository that holds a source — so the note on it is a repository
+#: note and not a place note.
 NOTE_TYPES: dict[str, str] = {
     "PersonTable.Note": "Person Note",
     "EventTable.Note": "Event Note",
     "FamilyTable.Note": "Family Note",
     "PlaceTable.Note": "Place Note",
+    "AddressTable.Note": "Repository Note",
     "SourceTable.Comments": "Source Note",
     "SourceTable.ActualText": "Source text",
     "CitationTable.Comments": "Citation",
@@ -1154,7 +1159,7 @@ def _load_repositories(
             notes.add(
                 OWNER_REPOSITORY,
                 row["AddressID"],
-                NOTE_TYPES["PlaceTable.Note"],
+                NOTE_TYPES["AddressTable.Note"],
                 note_text,
             )
         out.append(

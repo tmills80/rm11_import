@@ -557,12 +557,15 @@ def _seed(
     )
 
     # --- repositories ---------------------------------------------------
+    # The address a source points at is the repository, and it
+    # carries a note of its own.
     cursor.execute(
         "INSERT INTO AddressTable (AddressID, AddressType, Name, Street1, "
-        "City, State, Zip, Country, Phone1, Email, URL) "
+        "City, State, Zip, Country, Phone1, Email, URL, Note) "
         "VALUES (1, 1, 'Bristol Archives', 'Bridge Street', 'Bristol', "
         "'England', 'BS1 4DJ', 'England', '+44 117 000 0000', "
-        "'archive@example.org', 'https://example.org/archives')",
+        "'archive@example.org', 'https://example.org/archives', "
+        "'A note from the archive')",
     )
     # AddressLinkTable owner type 3 is Source in the global enum.
     cursor.execute(

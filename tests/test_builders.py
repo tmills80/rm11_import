@@ -626,6 +626,15 @@ class TestNote(BuilderTestCase):
         tags = note.get_styledtext().get_tags()
         self.assertEqual(tags[0].name, StyledTextTagType.ITALIC)
 
+    def test_a_repository_note_is_the_built_in_type(self):
+        # "Repository Note" is one of Gramps' own note types. A name
+        # that is not in its table arrives as a custom type instead.
+        record = NoteRecord(note_type="Repository Note", text="A note")
+        handle = self.handles.note_handle(record.note_type, record.text)
+        note = build_note(record, handle)
+        self.assertEqual(note.get_type().string, "Repository Note")
+        self.assertFalse(note.get_type().is_custom())
+
     def test_two_links_keep_their_own_addresses(self):
         # A Gramps tag carries one value over every range it holds, so
         # two links to two addresses need a tag each. One tag for both

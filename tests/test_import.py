@@ -331,6 +331,17 @@ class TestImportIntoDatabase(ImportTestCase):
         parent = self.db.get_place_from_handle(refs[0].get_reference_handle())
         self.assertEqual(parent.get_title(), "Bristol, England")
 
+    def test_the_repository_note_is_a_repository_note(self):
+        # A RootsMagic address becomes a Gramps repository, so the note
+        # on it is a repository note and not a place note.
+        repository = self.db.get_repository_from_handle(
+            self.db.get_repository_handles()[0]
+        )
+        notes = [self.db.get_note_from_handle(h) for h in repository.get_note_list()]
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(notes[0].get_type().string, "Repository Note")
+        self.assertFalse(notes[0].get_type().is_custom())
+
     def test_notes_came_across_with_their_styling(self):
         notes = [self.db.get_note_from_handle(h) for h in self.db.get_note_handles()]
         self.assertTrue(notes)

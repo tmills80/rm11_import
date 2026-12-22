@@ -110,7 +110,7 @@ path, and so on. Nothing is dropped silently.
 | `CitationTable` | Citation | The page is the citation's own page reference, read from its detail fields, and each detail field becomes an attribute carrying the source template's own field name. Everything else the citation holds — its name, its detail fields, the footnote RootsMagic renders from them, and its reference number — comes across as notes on the citation, one RootsMagic string per note. |
 | Inline notes | Note | RootsMagic's `<b>` and `<i>` markup becomes Gramps style tags, so bold and italic survive, and a link keeps its own address. |
 | `MultimediaTable` | Media | The URL is preferred over the file path, and the MIME type follows the RootsMagic media kind. |
-| `AddressTable` | Repository | An address a source points at is the repository that holds it. |
+| `AddressTable` | Repository | An address a source points at is the repository that holds it, and the note on it comes across as a repository note. |
 
 ### Keeping the RootsMagic identity
 

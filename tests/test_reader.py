@@ -31,6 +31,7 @@ from rmimport.reader import (
     OWNER_CITATION,
     OWNER_EVENT,
     OWNER_PERSON,
+    OWNER_REPOSITORY,
     OWNER_SOURCE,
     read_tree,
 )
@@ -302,6 +303,13 @@ class TestReadTree(unittest.TestCase):
         self.assertIn("Source Note", types)
         self.assertIn("Source text", types)
         self.assertIn("Citation", types)
+
+    def test_the_repository_note_is_a_repository_note(self):
+        # A RootsMagic address becomes a Gramps repository, so the note
+        # on it is a repository note and not a place note.
+        note = next(n for n in self.tree.notes if n.note_type == "Repository Note")
+        self.assertEqual(note.owners, ((OWNER_REPOSITORY, 1),))
+        self.assertNotIn("Place Note", {n.note_type for n in self.tree.notes})
 
     def test_note_owners(self):
         john_note = next(
