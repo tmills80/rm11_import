@@ -379,6 +379,29 @@ class TestParseDate(unittest.TestCase):
         self.assertTrue(parsed.is_empty)
         self.assertEqual(parsed.text, "")
 
+    def test_an_unknown_sort_date_modifier_is_said_so_in_the_text(self):
+        # A modifier this importer does not know: the date is kept and
+        # the modifier is dropped, so the date says so rather than
+        # passing for an ordinary one.
+        parsed = parse_date("", (1900 + 10000) << 49 | (5 << 45) | (1 << 39) | 33)
+        self.assertEqual(parsed.year, 1900)
+        self.assertEqual(parsed.modifier, MOD_NONE)
+        self.assertTrue(parsed.unknown_modifier)
+        self.assertIn("unknown modifier", parsed.text)
+
+    def test_a_known_sort_date_modifier_is_not_an_unknown_one(self):
+        parsed = parse_date("", (1900 + 10000) << 49 | (5 << 45) | (1 << 39) | 12)
+        self.assertFalse(parsed.unknown_modifier)
+        self.assertEqual(parsed.text, "1 May 1900")
+
+    def test_a_known_modifier_with_no_word_is_not_an_unknown_one(self):
+        # 21 is a span, and RootsMagic shows no word for it. It is
+        # known all the same: a modifier with no word of its own is
+        # not a modifier the importer cannot read.
+        parsed = parse_date("", (1900 + 10000) << 49 | (5 << 45) | (1 << 39) | 21)
+        self.assertEqual(parsed.modifier, MOD_SPAN)
+        self.assertFalse(parsed.unknown_modifier)
+
     def test_the_date_code_wins_over_the_sort_date(self):
         parsed = parse_date(
             "D.+18400612..+00000000..",

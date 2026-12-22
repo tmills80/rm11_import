@@ -189,6 +189,7 @@ def build_rmtree(
     citation_on_source: bool = False,
     citation_on_citation: bool = False,
     sort_date_range: bool = False,
+    unknown_modifier: bool = False,
 ) -> Path:
     """Write a synthetic RootsMagic database and return its path.
 
@@ -218,6 +219,9 @@ def build_rmtree(
         Whether to write an event whose Date column is empty, so that
         the SortDate alone holds it, and whose SortDate holds a range
         with no second date.
+    unknown_modifier
+        Whether to write an event and a photograph whose dates carry a
+        modifier this importer does not know.
 
     Returns
     -------
@@ -236,6 +240,7 @@ def build_rmtree(
             citation_on_source,
             citation_on_citation,
             sort_date_range,
+            unknown_modifier,
         )
         connection.commit()
     finally:
@@ -251,6 +256,7 @@ def _seed(
     citation_on_source: bool = False,
     citation_on_citation: bool = False,
     sort_date_range: bool = False,
+    unknown_modifier: bool = False,
 ) -> None:
     """Fill the database with the tree described in the module docstring."""
     cursor = connection.cursor()
@@ -465,6 +471,15 @@ def _seed(
             "Date, SortDate, IsPrimary) VALUES (13, 18, 0, 3, '', ?, 0)",
             (sort_date(1920, 0, 0, 0, 0, 0, 15),),
         )
+    if unknown_modifier:
+        # Event 14: a date whose modifier this importer does not
+        # know. RootsMagic's code for it is not in the importer's
+        # table, so the modifier is dropped and the date says so.
+        cursor.execute(
+            "INSERT INTO EventTable (EventID, EventType, OwnerType, OwnerID, "
+            "Date, SortDate, IsPrimary) VALUES (14, 18, 0, 3, '', ?, 0)",
+            (sort_date(1900, 5, 1, 0, 0, 0, 33),),
+        )
 
     # --- sources, citations ---------------------------------------------
     # The source's own detail fields: the master source's author and
@@ -586,6 +601,20 @@ def _seed(
         "INSERT INTO MediaLinkTable (LinkID, MediaID, OwnerType, OwnerID, "
         "IsPrimary) VALUES (3, 3, 0, 1, 1)",
     )
+    if unknown_modifier:
+        # Media 4: a photograph whose date carries a modifier this
+        # importer does not know.
+        cursor.execute(
+            "INSERT INTO MultimediaTable (MediaID, MediaType, MediaPath, "
+            "MediaFile, URL, Caption, Date, SortDate, Description) "
+            "VALUES (4, 1, 'C:/photos/church.jpg', 'church.jpg', '', "
+            "'The church', '', ?, 'A photograph of the church')",
+            (sort_date(1900, 5, 1, 0, 0, 0, 33),),
+        )
+        cursor.execute(
+            "INSERT INTO MediaLinkTable (LinkID, MediaID, OwnerType, "
+            "OwnerID, IsPrimary) VALUES (4, 4, 0, 2, 1)",
+        )
 
     # --- repositories ---------------------------------------------------
     # The address a source points at is the repository, and it

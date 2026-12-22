@@ -704,6 +704,73 @@ class TestRangeFromSortDate(unittest.TestCase):
         self.assertEqual(date.get_modifier(), Date.MOD_RANGE)
 
 
+class TestUnknownSortDateModifier(unittest.TestCase):
+    """A date whose modifier this importer does not know.
+
+    Gramps has no equivalent for a modifier the importer cannot read,
+    so the modifier is dropped. The date says so in its text, and the
+    import report counts the dates it happened to.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_modifier_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree", unknown_modifier=True
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def event(self):
+        """The imported event whose modifier the importer could not read."""
+        for handle in self.db.get_event_handles():
+            event = self.db.get_event_from_handle(handle)
+            values = [attr.get_value() for attr in event.get_attribute_list()]
+            if "Event:14" in values:
+                return event
+        return None
+
+    def media(self):
+        """The imported photograph whose modifier could not be read."""
+        for handle in self.db.get_media_handles():
+            media = self.db.get_media_from_handle(handle)
+            if media.get_path() == "C:/photos/church.jpg":
+                return media
+        return None
+
+    def test_the_report_counts_the_event(self):
+        self.assertEqual(
+            self.info.notes[
+                "dates with a modifier in a form this importer does not recognise"
+            ],
+            "1",
+        )
+
+    def test_the_report_counts_the_media(self):
+        self.assertEqual(
+            self.info.notes[
+                "media dates with a modifier in a form this importer does not recognise"
+            ],
+            "1",
+        )
+
+    def test_the_date_keeps_its_year(self):
+        self.assertIsNotNone(self.event())
+        self.assertEqual(self.event().get_date_object().get_year(), 1900)
+
+    def test_the_date_says_so_in_its_text(self):
+        self.assertIn("unknown modifier", self.event().get_date_object().get_text())
+
+    def test_the_media_date_says_so_in_its_text(self):
+        self.assertIsNotNone(self.media())
+        self.assertIn("unknown modifier", self.media().get_date_object().get_text())
+
+
 class TestNoteLinks(unittest.TestCase):
     """A note with two links to two addresses.
 

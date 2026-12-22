@@ -27,6 +27,7 @@ import unittest
 from pathlib import Path
 
 from gramps.gen.lib.childreftype import ChildRefType
+from gramps.gen.lib.date import Date
 from gramps.gen.lib.eventtype import EventType
 from gramps.gen.lib.familyreltype import FamilyRelType
 from gramps.gen.lib.nametype import NameType
@@ -710,6 +711,16 @@ class TestDateConversion(unittest.TestCase):
     def test_a_date_read_from_the_sort_date_alone_is_not_ten_thousand_years_ago(self):
         date = to_gramps_date(parse_date("", 15))
         self.assertTrue(date.is_empty())
+
+    def test_an_unknown_modifier_is_dropped_and_the_date_says_so(self):
+        # Gramps has no modifier the importer cannot read, so the
+        # modifier is dropped. The date says so in its text.
+        date = to_gramps_date(
+            parse_date("", (1900 + 10000) << 49 | (5 << 45) | (1 << 39) | 33)
+        )
+        self.assertEqual(date.get_year(), 1900)
+        self.assertEqual(date.get_modifier(), Date.MOD_NONE)
+        self.assertIn("unknown modifier", date.get_text())
 
 
 if __name__ == "__main__":

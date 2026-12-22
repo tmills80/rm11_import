@@ -221,6 +221,10 @@ the number of living people is reported rather than guessed at.
   about 1955" — and Gramps holds one qualifier for a whole date, so the
   word stays in the text. The count of the affected dates is in the import
   report.
+- **A modifier in a form this importer does not recognise is dropped.**
+  Gramps has no equivalent for one, so the modifier is lost, and the date
+  says so in its text — `[unknown modifier]`. The count of the affected
+  dates is in the import report.
 - **Three of RootsMagic's parent-child relationships have no Gramps
   equivalent.** RootsMagic can say Related, Guardian or Sealed; Gramps
   cannot. Those three arrive as Gramps *custom* relations carrying

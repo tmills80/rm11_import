@@ -116,6 +116,9 @@ def report_labels() -> dict[str, str]:
             "events owned by a source (Gramps has no home for them)"
         ),
         "living_people": _("people marked living (Gramps has no equivalent flag)"),
+        "media_dates_unknown_modifier": _(
+            "media dates with a modifier in a form this importer does not recognise"
+        ),
         "media_dates_unreadable": _(
             "media dates RootsMagic could not read (kept as text)"
         ),
@@ -126,6 +129,9 @@ def report_labels() -> dict[str, str]:
         "range_end_qualifier": _("dates whose second end has its own qualifier"),
         "sources_without_citation": _("sources with no citation"),
         "unknown_date_kind": _("dates in a form this importer does not recognise"),
+        "unknown_date_modifier": _(
+            "dates with a modifier in a form this importer does not recognise"
+        ),
         "unknown_relation_codes": _(
             "parent-child relations in a form this importer does not recognise"
         ),

@@ -496,6 +496,11 @@ def _load_events(
             # own, and Gramps holds one qualifier for a whole date. The
             # word stays in the text, so it is counted rather than lost.
             dropped["range_end_qualifier"] += 1
+        if date.unknown_modifier:
+            # A modifier this importer does not know. The date comes
+            # across; what is lost is the modifier, so it is counted
+            # rather than hidden.
+            dropped["unknown_date_modifier"] += 1
 
         out.append(
             EventRecord(
@@ -1110,6 +1115,8 @@ def _load_media(con: sqlite3.Connection, dropped: dict[str, int]) -> list[MediaR
         date = parse_date(r["Date"] or "", r["SortDate"] or 0)
         if date.modifier == MOD_TEXT:
             dropped["media_dates_unreadable"] += 1
+        if date.unknown_modifier:
+            dropped["media_dates_unknown_modifier"] += 1
         out.append(
             MediaRecord(
                 media_id=r["MediaID"],

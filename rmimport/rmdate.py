@@ -208,6 +208,12 @@ _QUALIFIERS: dict[str, tuple[str | None, str, str]] = {
 #: The ``SortDate`` value RootsMagic stores for "no date at all".
 NO_SORT_DATE = 9223372036854775807
 
+#: What a date's text says when RootsMagic recorded a modifier this
+#: importer does not know. RootsMagic's own word for it is not
+#: available — the modifier is a code the importer cannot read —
+#: so the date says so rather than passing for an ordinary one.
+UNKNOWN_MODIFIER_MARKER = "[unknown modifier]"
+
 
 @dataclass(frozen=True)
 class RmDate:
@@ -238,6 +244,11 @@ class RmDate:
     ("abt ", "est "). A qualifier belongs to the date it sits on, and
     Gramps holds one qualifier for the whole date, so the word stays
     in the text and the importer counts it.
+
+    ``unknown_modifier`` is True when RootsMagic recorded a modifier
+    this importer does not know. Gramps has no equivalent, so the
+    modifier is dropped: the date says so in its text and the
+    importer counts it.
     """
 
     year: int = 0
@@ -254,6 +265,7 @@ class RmDate:
     stop_double_year: bool = False
     quarter: int = 0
     stop_qualifier: str = ""
+    unknown_modifier: bool = False
 
     @property
     def is_empty(self) -> bool:
@@ -706,11 +718,18 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
         # month and the day of but not the year of.
         year = 0
 
-    modifier, word = _SORT_DATE_MODIFIERS.get(flag, (MOD_NONE, ""))
-    if modifier == MOD_NONE and flag != 12:
-        # A modifier this importer does not know: keep the date, say
-        # so in the text.
-        modifier = MOD_NONE
+    if flag in _SORT_DATE_MODIFIERS:
+        modifier, word = _SORT_DATE_MODIFIERS[flag]
+        unknown_modifier = False
+    else:
+        # A modifier this importer does not know. The date is kept and
+        # the modifier is dropped, because Gramps has no equivalent for
+        # it, so the date says so in its text and the importer counts
+        # it. A modifier the importer does know is not unknown, even
+        # when the modifier it stands for is none at all: 12 is an
+        # ordinary date.
+        modifier, word = MOD_NONE, ""
+        unknown_modifier = True
 
     if not year and not month and not day:
         # No date in the SortDate either. RootsMagic's "." is its "no
@@ -719,6 +738,8 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
         return RmDate(text=original if original != "." else "")
 
     text_out = word + _render(year, month, day, False, year < 0)
+    if unknown_modifier:
+        text_out += " " + UNKNOWN_MODIFIER_MARKER
     return RmDate(
         year=year,
         month=month,
@@ -729,6 +750,7 @@ def _from_sort_date(sort_date: int | None, original: str) -> RmDate:
         stop_year=stop_year,
         stop_month=stop_month,
         stop_day=stop_day,
+        unknown_modifier=unknown_modifier,
     )
 
 
