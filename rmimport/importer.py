@@ -262,6 +262,14 @@ class Rm11Importer:
         Gramps' ``User`` objects provide a ``progress()`` context
         manager. A user without one still gets a working import — the
         meter is a nicety, not a requirement.
+
+        Only the *meter* is allowed to be the wrong shape. The import
+        itself runs inside the meter, so an error raised there is
+        thrown into this generator: catching it here and yielding again
+        would turn the error into "generator didn't stop after
+        throw()", which tells the caller nothing at all. So the meter
+        is set up inside a ``try`` of its own, and the import runs
+        outside it.
         """
         progress = getattr(self.user, "progress", None)
         if progress is None:
@@ -279,19 +287,21 @@ class Rm11Importer:
             + len(self.tree.families)
             + len(self.tree.people)
         )
-        try:
-            with progress(
-                _("RootsMagic 11 import"), _("Importing…"), max(total, 1)
-            ) as step:
+        with contextlib.ExitStack() as stack:
+            try:
+                meter = progress(
+                    _("RootsMagic 11 import"), _("Importing…"), max(total, 1)
+                )
+                step = stack.enter_context(meter)
+            except (AttributeError, TypeError):
+                # A user whose progress() has a different shape: carry on
+                # without a meter rather than failing the import.
+                step = None
+            try:
                 self._step = step
                 yield
-        except (AttributeError, TypeError):
-            # A user whose progress() has a different shape: carry on
-            # without a meter rather than failing the import.
-            self._step = None
-            yield
-        finally:
-            self._step = None
+            finally:
+                self._step = None
 
     def _advance(self) -> None:
         """Move the progress meter on by one."""

@@ -33,6 +33,7 @@ from gramps.gen.user import User
 from gramps.plugins.db.dbapi.sqlite import SQLite
 
 import Rm11Import
+import rmimport.importer
 from rmimport.importer import Rm11Importer
 from rmimport.reader import read_tree
 from rmimport.records import (
@@ -710,6 +711,80 @@ class TestNoteLinks(unittest.TestCase):
         finally:
             reopened.close()
             self.db = make_tree(self.db_dir)
+
+
+class TestImportErrorsAreNotMasked(unittest.TestCase):
+    """An error during the import has to reach the caller as itself.
+
+    The progress meter is a nicety, and a user whose ``progress()`` is
+    the wrong shape is tolerated. But an error raised by the import
+    itself must not be swallowed on the way out: a caller that sees
+    "generator didn't stop after throw()" learns nothing at all.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_error_")
+        self.rmtree_path = build_rmtree(Path(self._dir.name) / "fixture.rmtree")
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def import_with(self, error, user=None):
+        """Run the import with a builder that raises ``error``."""
+        original = rmimport.importer.build_person
+
+        def boom(record, ctx):
+            raise error
+
+        rmimport.importer.build_person = boom
+        try:
+            Rm11Importer(self.db, self.tree, user or User()).run()
+        finally:
+            rmimport.importer.build_person = original
+
+    def test_a_type_error_reaches_the_caller(self):
+        with self.assertRaises(TypeError) as caught:
+            self.import_with(TypeError("the builder fell over"))
+        self.assertIn("the builder fell over", str(caught.exception))
+
+    def test_an_attribute_error_reaches_the_caller(self):
+        with self.assertRaises(AttributeError) as caught:
+            self.import_with(AttributeError("the builder fell over"))
+        self.assertIn("the builder fell over", str(caught.exception))
+
+    def test_the_error_is_not_turned_into_a_generator_error(self):
+        with self.assertRaises(Exception) as caught:
+            self.import_with(TypeError("the builder fell over"))
+        self.assertNotIn("generator didn't stop", str(caught.exception))
+
+    def test_a_failed_import_leaves_the_tree_as_it_was(self):
+        with self.assertRaises(TypeError):
+            self.import_with(TypeError("the builder fell over"))
+        self.assertEqual(self.db.get_number_of_people(), 0)
+
+    def test_a_user_whose_progress_is_not_a_context_manager_still_gets_an_import(self):
+        class OddUser:
+            """A user whose progress() is not a context manager."""
+
+            def progress(self, *args, **kwargs):
+                return "not a context manager"
+
+        Rm11Importer(self.db, self.tree, OddUser()).run()
+        self.assertEqual(self.db.get_number_of_people(), 4)
+
+    def test_a_user_whose_progress_takes_other_arguments_still_gets_an_import(self):
+        class OtherUser:
+            """A user whose progress() takes no arguments at all."""
+
+            def progress(self):
+                raise AssertionError("the meter should not have been called")
+
+        Rm11Importer(self.db, self.tree, OtherUser()).run()
+        self.assertEqual(self.db.get_number_of_people(), 4)
 
 
 class TestParentChildRelations(unittest.TestCase):
