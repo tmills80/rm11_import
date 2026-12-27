@@ -11,6 +11,10 @@ The package is split in two, and the split is the point:
 - `rmimport/reader.py` and `rmimport/records.py` know about SQLite and
   nothing about Gramps. They read a RootsMagic file into frozen
   dataclasses.
+- `rmimport/rmtemplate.py` holds RootsMagic's source template
+  language. It is a fact about the RootsMagic file format, like
+  `rmimport/rmdate.py` and `rmimport/rmfields.py`, and it knows
+  neither SQLite nor Gramps.
 - `rmimport/builders.py` and the `gramps*.py` modules know about Gramps
   and nothing about SQLite. They turn those dataclasses into Gramps
   objects.
@@ -77,6 +81,27 @@ hand-built records and no database.
   researcher's own Gramps tree holds them. The rendered citation comes
   first: it is the note that carries RootsMagic's styling, so it is the
   one a researcher meets first.
+- **A citation's text is rendered from the source template.**
+  RootsMagic renders a citation from the master source's fields and the
+  citation's own, through the source template in
+  `SourceTemplateTable`, and writes the result onto the citation row
+  only where it has rendered it itself. Where it stored nothing — which
+  is what a citation with no fields of its own looks like, every field
+  it is rendered from being on the source — the rendering is worked
+  out here by `rmimport.rmtemplate`, which reads RootsMagic's own
+  template language: fields in square brackets, options after colons,
+  switches and formatting codes in angle brackets. RootsMagic's own
+  wording wins where the file has it: the stored rendering is the
+  wording the researcher sees, and it may have been customised. The
+  bibliography is the source's own entry in a report's list of
+  sources, so it hangs off the source rather than off a citation.
+- **A field option that needs a field's kind cannot be applied
+  without it.** `:Reverse`, `:Surname`, `:Year` and the rest need to
+  know whether the field holds a name, a place or a date, and
+  RootsMagic keeps that in the template's field definitions. Where
+  those cannot be read, the shape of the value is used instead, and
+  the rendering is close to RootsMagic's rather than identical — say
+  so rather than claiming otherwise.
 - **A source's and a citation's detail fields become Gramps
   attributes.** RootsMagic's source and citation templates ask for a
   set of fields — the author, the publisher, the page, the

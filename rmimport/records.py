@@ -225,12 +225,38 @@ class PlaceRecord:
 
 
 @dataclass(frozen=True)
+class TemplateRecord:
+    """One row of RootsMagic's ``SourceTemplateTable``.
+
+    A template holds the formats RootsMagic renders a citation with:
+    the footnote, the short footnote and the bibliography entry. They
+    are templates rather than finished text, so the citation's own
+    fields have to be applied to them.
+    """
+
+    template_id: int = 0
+    name: str = ""
+    #: The format the full footnote is rendered from.
+    footnote: str = ""
+    #: The format the short footnote is rendered from.
+    short_footnote: str = ""
+    #: The format the bibliography entry is rendered from.
+    bibliography: str = ""
+    #: The kind of each of the template's fields, where the
+    #: definitions could be read. A field whose kind is not known is
+    #: judged by the shape of its value instead.
+    field_types: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class SourceRecord:
     """One row of RootsMagic's ``SourceTable``."""
 
     source_id: int = 0
     name: str = ""
     ref_number: str = ""
+    #: The ``SourceTemplateTable`` row the source is rendered with.
+    template_id: int = 0
     #: The researcher's verbatim transcription of the source.
     actual_text: str = ""
     #: The researcher's own comments about the source.
@@ -267,13 +293,21 @@ class CitationRecord:
     #: The citation's own detail fields — the page, the access date,
     #: the URL and whatever else the source template asks for.
     details: tuple[DetailField, ...] = ()
-    #: RM's own rendered citation strings. RootsMagic builds these by
+    #: The rendered citation strings. RootsMagic builds these by
     #: applying the source template, so they are a rendering of the
     #: citation's fields rather than anything the researcher wrote —
     #: but they are the wording RootsMagic itself would print, and a
     #: researcher comparing the two trees wants to see them.
+    #:
+    #: RootsMagic stores the footnote and the short footnote on the
+    #: citation only when it has rendered them itself. Where it
+    #: stored nothing, these hold the rendering worked out from the
+    #: source template instead.
     short_footnote: str = ""
     footnote: str = ""
+    #: The bibliography RootsMagic stored on the citation. The
+    #: bibliography a source contributes to a report's list of
+    #: sources is rendered onto the source itself.
     bibliography: str = ""
     #: The evidence-quality tag RootsMagic records against the
     #: citation itself.

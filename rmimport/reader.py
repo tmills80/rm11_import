@@ -55,10 +55,12 @@ from .records import (
     PlaceRecord,
     RepositoryRecord,
     SourceRecord,
+    TemplateRecord,
     Tree,
 )
 from .rmdate import MOD_OR, MOD_TEXT, TYPE_QUAKER, TYPE_STANDARD, parse_date
 from .rmfields import DetailField, FieldsError, page_from, parse_fields
+from .rmtemplate import field_types, render
 
 _log = logging.getLogger(".Rm11Import")
 
@@ -122,6 +124,13 @@ NOTE_TYPES: dict[str, str] = {
 #: detail fields its source template asks for, the footnote RootsMagic
 #: renders from them, and its reference number.
 CITATION_CONTENT_NOTE = "Citation"
+
+#: The Gramps note type for a source's rendered bibliography entry.
+#:
+#: The bibliography is the source's own entry in a report's list of
+#: sources, so it hangs off the source rather than off any one
+#: citation of it.
+SOURCE_BIBLIOGRAPHY_NOTE = "Source Note"
 
 
 class _Notes:
@@ -218,12 +227,13 @@ def read_tree(rmtree_path: str | Path) -> Tree:
 
         fact_types = _load_fact_types(con)
 
+        templates = _load_templates(con)
         people = _load_people(con, notes)
         events = _load_events(con, fact_types, notes, dropped)
         families = _load_families(con, notes, dropped)
         places = _load_places(con, events, notes, dropped)
-        sources = _load_sources(con, notes, dropped)
-        citations = _load_citations(con, notes, dropped)
+        sources = _load_sources(con, notes, dropped, templates)
+        citations = _load_citations(con, notes, dropped, sources, templates)
         media = _load_media(con, dropped)
         repositories = _load_repositories(con, notes, dropped)
 
@@ -818,8 +828,32 @@ def _same_name(left: str | None, right: str | None) -> bool:
 # --- sources / citations ---------------------------------------------------
 
 
+def _load_templates(con: sqlite3.Connection) -> dict[int, TemplateRecord]:
+    """``SourceTemplateTable`` — the formats a citation is rendered with.
+
+    A tree with no source templates has no rendering to work from,
+    and the citations in it are counted as having no rendered text.
+    """
+    rows = _fetch(con, "SELECT * FROM SourceTemplateTable ORDER BY TemplateID")
+    out: dict[int, TemplateRecord] = {}
+    for row in rows:
+        template_id = int(_column(row, "TemplateID", 0) or 0)
+        out[template_id] = TemplateRecord(
+            template_id=template_id,
+            name=_text(row, "Name"),
+            footnote=_text(row, "Footnote"),
+            short_footnote=_text(row, "ShortFootnote"),
+            bibliography=_text(row, "Bibliography"),
+            field_types=field_types(_column(row, "FieldDefs", None)),
+        )
+    return out
+
+
 def _load_sources(
-    con: sqlite3.Connection, notes: _Notes, dropped: dict[str, int]
+    con: sqlite3.Connection,
+    notes: _Notes,
+    dropped: dict[str, int],
+    templates: dict[int, TemplateRecord],
 ) -> list[SourceRecord]:
     """Every source, and the detail fields it holds.
 
@@ -836,6 +870,7 @@ def _load_sources(
     out: list[SourceRecord] = []
     for row in rows:
         source_id = int(_column(row, "SourceID", 0) or 0)
+        template_id = int(_column(row, "TemplateID", 0) or 0)
 
         comments = _text(row, "Comments")
         actual = _text(row, "ActualText")
@@ -865,11 +900,30 @@ def _load_sources(
                 f"Detail fields, as RootsMagic wrote them: {unreadable}",
             )
 
+        # The bibliography is the source's own entry in a report's
+        # list of sources, so it hangs off the source rather than off
+        # any one citation of it.
+        template = templates.get(template_id)
+        if template is not None and template.bibliography:
+            rendered = render(
+                template.bibliography,
+                _field_map(details),
+                template.field_types,
+            )
+            if rendered:
+                notes.add(
+                    OWNER_SOURCE,
+                    source_id,
+                    SOURCE_BIBLIOGRAPHY_NOTE,
+                    f"Bibliography: {rendered}",
+                )
+
         out.append(
             SourceRecord(
                 source_id=source_id,
                 name=_text(row, "Name"),
                 ref_number=_text(row, "RefNumber"),
+                template_id=template_id,
                 actual_text=actual,
                 comments=comments,
                 details=details,
@@ -880,7 +934,11 @@ def _load_sources(
 
 
 def _load_citations(
-    con: sqlite3.Connection, notes: _Notes, dropped: dict[str, int]
+    con: sqlite3.Connection,
+    notes: _Notes,
+    dropped: dict[str, int],
+    sources: list[SourceRecord],
+    templates: dict[int, TemplateRecord],
 ) -> list[CitationRecord]:
     """Every citation, and everything it holds.
 
@@ -889,7 +947,14 @@ def _load_citations(
     fields its source template asks for, the footnote RootsMagic
     renders from them, and its reference number. All of that goes
     into notes on the citation, so none of it is lost.
+
+    RootsMagic renders the footnote and the short footnote from the
+    source's fields and the citation's own, through the source
+    template. Where RootsMagic stored its own rendering, that is the
+    wording the researcher sees and it is kept as it is; where it
+    stored nothing, the rendering is worked out here.
     """
+    sources_by_id = {source.source_id: source for source in sources}
     # ``SELECT *`` rather than a named column list: RootsMagic's
     # citation table has carried different columns over the years, and
     # a tree with a column this importer does not know about should
@@ -898,6 +963,7 @@ def _load_citations(
     out: list[CitationRecord] = []
     for row in rows:
         citation_id = int(_column(row, "CitationID", 0) or 0)
+        source_id = int(_column(row, "SourceID", 0) or 0)
 
         comments = _text(row, "Comments")
         actual = _text(row, "ActualText")
@@ -912,6 +978,24 @@ def _load_citations(
         footnote = _text(row, "Footnote")
         bibliography = _text(row, "Bibliography")
         quality = _text(row, "Quality")
+
+        source = sources_by_id.get(source_id)
+        template = templates.get(source.template_id) if source is not None else None
+        if template is not None:
+            fields = _citation_fields(source, details)
+            if not footnote:
+                footnote = render(template.footnote, fields, template.field_types)
+            if not short_footnote:
+                short_footnote = render(
+                    template.short_footnote, fields, template.field_types
+                )
+        if source is not None and not footnote:
+            # Neither RootsMagic's own rendering nor one of ours: the
+            # citation's text is not in the tree, and the report says
+            # so rather than leaving it quietly missing. A citation
+            # whose source is missing is not counted here: it does not
+            # come across at all, and the report says that instead.
+            dropped["citations_without_rendered_text"] += 1
 
         # The rendered citation goes on first: it is the note that
         # carries RootsMagic's styling, so it is the one a researcher
@@ -952,7 +1036,7 @@ def _load_citations(
         out.append(
             CitationRecord(
                 citation_id=citation_id,
-                source_id=int(_column(row, "SourceID", 0) or 0),
+                source_id=source_id,
                 ref_number=ref_number,
                 page=page,
                 actual_text=actual,
@@ -967,6 +1051,38 @@ def _load_citations(
             )
         )
     return out
+
+
+def _field_map(details: tuple[DetailField, ...]) -> dict[str, str]:
+    """The fields, keyed by the name RootsMagic knows them by.
+
+    RootsMagic matches a field name without regard to case, and the
+    names are the ones the source template defines, so the map is
+    keyed in lower case.
+    """
+    return {
+        detail.name.strip().casefold(): detail.value
+        for detail in details
+        if detail.name.strip()
+    }
+
+
+def _citation_fields(
+    source: SourceRecord | None, details: tuple[DetailField, ...]
+) -> dict[str, str]:
+    """The fields a citation is rendered from.
+
+    RootsMagic combines the master source's fields with the
+    citation's own, and the citation's own wins where the two have a
+    field of the same name. A citation's own field with nothing in it
+    leaves the master's value alone: a field nothing was written in is
+    not a field that was emptied.
+    """
+    fields = _field_map(source.details) if source is not None else {}
+    for name, value in _field_map(details).items():
+        if value.strip():
+            fields[name] = value
+    return fields
 
 
 def _detail_fields(

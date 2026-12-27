@@ -255,7 +255,54 @@ class TestReadTree(unittest.TestCase):
             for note in self.tree.notes
             if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation"
         ]
-        self.assertEqual(texts[0], "Short footnote: fn")
+        self.assertEqual(
+            texts[0],
+            "Footnote: Bristol Parish Office, <i>Bristol : City Press, 1851</i> p. 295",
+        )
+
+    def test_the_footnote_is_rendered_from_the_source_template(self):
+        # RootsMagic stored no footnote for this citation, so the
+        # rendering is worked out from the source template and the
+        # fields the citation holds: the master's fields and the
+        # citation's own.
+        texts = [
+            note.text
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation"
+        ]
+        self.assertIn(
+            "Footnote: Bristol Parish Office, <i>Bristol : City Press, 1851</i> p. 295",
+            texts,
+        )
+
+    def test_the_stored_short_footnote_is_kept(self):
+        # Where RootsMagic stored its own rendering, that is the
+        # wording the researcher sees, and it is kept as it is.
+        texts = [
+            note.text
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation"
+        ]
+        self.assertIn("Short footnote: fn", texts)
+
+    def test_the_bibliography_is_rendered_onto_the_source(self):
+        # The bibliography is the source's own entry in a report's list
+        # of sources, so it hangs off the source rather than off any
+        # one citation of it.
+        texts = [
+            note.text
+            for note in self.tree.notes
+            if (OWNER_SOURCE, 1) in note.owners and note.note_type == "Source Note"
+        ]
+        self.assertIn(
+            "Bibliography: Bristol Parish Office. <i>Bristol : City Press, 1851</i>.",
+            texts,
+        )
+
+    def test_no_citation_is_left_without_a_rendered_text(self):
+        # Every citation in this tree has a template to render it
+        # with, so none of them is reported as having no text.
+        self.assertNotIn("citations_without_rendered_text", self.tree.dropped)
 
     def test_citation_links_reach_the_event_and_the_person(self):
         birth = next(e for e in self.tree.events if e.event_id == 1)
@@ -517,6 +564,61 @@ class TestUnreadableSourceDetails(unittest.TestCase):
         self.assertEqual(self.tree.sources[0].details, ())
 
 
+class TestCitationRenderedFromTheSource(unittest.TestCase):
+    """A citation whose every field is on the source.
+
+    RootsMagic renders such a citation from the master's fields, and
+    does not store the rendering on the citation row, so the importer
+    has to work it out from the source template.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory(prefix="rm11_import_test_")
+        cls.path = build_rmtree(
+            Path(cls._dir.name) / "fixture.rmtree",
+            citation_without_fields=True,
+        )
+        cls.tree = read_tree(cls.path)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def citation_notes(self, citation_id: int) -> list[str]:
+        """The citation's own notes, in the order they were added."""
+        return [
+            note.text
+            for note in self.tree.notes
+            if (OWNER_CITATION, citation_id) in note.owners
+            and note.note_type == "Citation"
+        ]
+
+    def test_the_citation_has_no_fields_of_its_own(self):
+        citation = next(c for c in self.tree.citations if c.citation_id == 4)
+        self.assertEqual(citation.details, ())
+
+    def test_the_citation_text_is_rendered_from_the_source_fields(self):
+        # Every field the citation is rendered from is on the source,
+        # so the citation reads the way RootsMagic shows it.
+        self.assertIn(
+            "Footnote: Bristol Parish Office, <i>Bristol : City Press, 1851</i>",
+            self.citation_notes(4),
+        )
+
+    def test_the_short_footnote_is_rendered_too(self):
+        self.assertIn(
+            "Short footnote: Bristol Parish Office, Bristol : City Press, 1851",
+            self.citation_notes(4),
+        )
+
+    def test_the_citation_keeps_its_own_name(self):
+        self.assertIn(
+            "Citation name: Bristol 1851, p. 12",
+            self.citation_notes(4),
+        )
+
+
 class TestRelationCodes(unittest.TestCase):
     """RootsMagic's parent-child relationship codes, read back."""
 
@@ -550,9 +652,7 @@ class TestRelationCodes(unittest.TestCase):
 
     def test_a_relation_code_this_importer_does_not_know_is_counted(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = build_relation_tree(
-                Path(directory) / "odd.rmtree", codes=[(42, 0)]
-            )
+            path = build_relation_tree(Path(directory) / "odd.rmtree", codes=[(42, 0)])
             tree = read_tree(path)
         self.assertEqual(
             tree.dropped["unknown_relation_codes"],

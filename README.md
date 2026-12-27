@@ -108,6 +108,7 @@ path, and so on. Nothing is dropped silently.
 | `PlaceTable` | Place | A place that duplicates its master record is collapsed onto the master. A place *detail* (a site inside a place) becomes a place enclosed by the place it belongs to. |
 | `SourceTable` | Source | The reference number becomes a source attribute. The source's own detail fields — the author, the publisher, the date of publication — become an attribute each, carrying the source template's own field name. |
 | `CitationTable` | Citation | The page is the citation's own page reference, read from its detail fields, and each detail field becomes an attribute carrying the source template's own field name. Everything else the citation holds — its name, its detail fields, the footnote RootsMagic renders from them, and its reference number — comes across as notes on the citation, one RootsMagic string per note. |
+| `SourceTemplateTable` | — | The source template's formats, applied to the fields the citation holds, so that a citation RootsMagic did not store a rendering for arrives with the citation text RootsMagic shows. The bibliography goes on the source, which is where it belongs in a report's list of sources. |
 | Inline notes | Note | RootsMagic's `<b>` and `<i>` markup becomes Gramps style tags, so bold and italic survive, and a link keeps its own address. |
 | `MultimediaTable` | Media | The URL is preferred over the file path, and the MIME type follows the RootsMagic media kind. |
 | `AddressTable` | Repository | An address a source points at is the repository that holds it, and the note on it comes across as a repository note. |
@@ -179,6 +180,31 @@ the number of living people is reported rather than guessed at.
   The rendered citation comes first, because it is the note that carries
   RootsMagic's bold and italic — the rest of a citation's notes hold no
   styling at all, RootsMagic having none to give.
+- **A citation RootsMagic stored no rendering for is rendered here.**
+  RootsMagic renders a citation from the master source's fields and the
+  citation's own, through the source template, and writes the result
+  onto the citation row only where it has rendered it itself. Where it
+  stored nothing, the importer works the rendering out from the template
+  and the fields the citation holds — which is what a citation with no
+  fields of its own needs, every field it is rendered from being on the
+  source. That rendering is the importer's own rather than RootsMagic's
+  own wording, and it is close but not always identical:
+
+  - A field option that needs to know whether the field holds a name, a
+    place or a date — `:Reverse`, `:Surname`, `:Year` and the rest —
+    depends on the template's field definitions. Where those cannot be
+    read, the shape of the value is used instead: three or more parts
+    in it is a place, a value written as a date is a date, and anything
+    else is a name.
+  - Underline, small caps, superscript and subscript are dropped, since
+    a Gramps note has no tag for them. Their text is kept. Italic and
+    bold come across as styles, as everywhere else.
+  - The gender, living and plural switches are about people, and a
+    source template has no people to ask about, so they render as
+    nothing.
+
+  A citation that has neither a rendering of RootsMagic's own nor a
+  template to work one out from is counted in the import report.
 - **A citation's page is recognised by its field name.** RootsMagic
   keeps the page among the citation's detail fields, and the templates
   call it "Page" or "Page Number". A template that calls it something

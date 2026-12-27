@@ -142,6 +142,11 @@ CREATE TABLE SourceTable (
     Comments TEXT, IsPrivate INTEGER, TemplateID INTEGER, Fields BLOB,
     UTCModDate FLOAT
 );
+CREATE TABLE SourceTemplateTable (
+    TemplateID INTEGER PRIMARY KEY, Name TEXT, Description TEXT,
+    Favorite INTEGER, Category TEXT, Footnote TEXT, ShortFootnote TEXT,
+    Bibliography TEXT, FieldDefs BLOB, UTCModDate FLOAT
+);
 CREATE TABLE CitationTable (
     CitationID INTEGER PRIMARY KEY, OwnerType INTEGER, SourceID INTEGER,
     OwnerID INTEGER, Quality TEXT, IsPrivate INTEGER, Comments TEXT,
@@ -188,6 +193,8 @@ def build_rmtree(
     two_links: bool = False,
     citation_on_source: bool = False,
     citation_on_citation: bool = False,
+    citation_without_fields: bool = False,
+    no_source_template: bool = False,
     sort_date_range: bool = False,
     unknown_modifier: bool = False,
     unknown_date_code: bool = False,
@@ -216,6 +223,13 @@ def build_rmtree(
     citation_on_citation
         Whether to write a citation attached to another citation and to
         nothing else. Gramps citations cannot own citations either.
+    citation_without_fields
+        Whether to write a citation that has no detail fields of its
+        own, so that every field it is rendered from is on the source.
+    no_source_template
+        Whether to leave the source pointing at a template that is not
+        in the database, so that there is nothing to render a citation
+        with.
     sort_date_range
         Whether to write an event whose Date column is empty, so that
         the SortDate alone holds it, and whose SortDate holds a range
@@ -245,6 +259,8 @@ def build_rmtree(
             two_links,
             citation_on_source,
             citation_on_citation,
+            citation_without_fields,
+            no_source_template,
             sort_date_range,
             unknown_modifier,
             unknown_date_code,
@@ -262,6 +278,8 @@ def _seed(
     two_links: bool = False,
     citation_on_source: bool = False,
     citation_on_citation: bool = False,
+    citation_without_fields: bool = False,
+    no_source_template: bool = False,
     sort_date_range: bool = False,
     unknown_modifier: bool = False,
     unknown_date_code: bool = False,
@@ -515,10 +533,35 @@ def _seed(
         "<Value>a &lt;b&gt;bold&lt;/b&gt; remark</Value></Field>"
         "</Fields></Root>"
     )
+    # The source template the source and its citations are rendered
+    # with. RootsMagic keeps the formats here — the footnote, the
+    # short footnote and the bibliography — and the definitions of the
+    # template's fields beside them.
+    template_fields = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        "<Root><Fields>"
+        "<Field><Name>Author</Name><Type>Name</Type></Field>"
+        "<Field><Name>Publication</Name><Type>Text</Type></Field>"
+        "<Field><Name>Page</Name><Type>Text</Type></Field>"
+        "<Field><Name>AccessDate</Name><Type>Text</Type></Field>"
+        "</Fields></Root>"
+    )
+    if not no_source_template:
+        cursor.execute(
+            "INSERT INTO SourceTemplateTable (TemplateID, Name, Footnote, "
+            "ShortFootnote, Bibliography, FieldDefs) "
+            "VALUES (1, 'Parish Register', ?, ?, ?, ?)",
+            (
+                "[Author], <i>[Publication]</i> <[Page]>",
+                "[Author], [Publication]",
+                "[Author]. <i>[Publication]</i>.",
+                template_fields,
+            ),
+        )
     cursor.execute(
         "INSERT INTO SourceTable (SourceID, Name, RefNumber, ActualText, "
-        "Comments, IsPrivate, Fields) VALUES (1, 'Bristol Parish Register', "
-        "'BPR/1/2', 'The transcribed entry', 'Some comments', 0, ?)",
+        "Comments, IsPrivate, TemplateID, Fields) VALUES (1, 'Bristol Parish Register', "
+        "'BPR/1/2', 'The transcribed entry', 'Some comments', 0, 1, ?)",
         (source_fields,),
     )
     # The citation's detail fields: the page it was taken from, the
@@ -556,6 +599,19 @@ def _seed(
         "INSERT INTO CitationLinkTable (LinkID, CitationID, OwnerType, "
         "OwnerID, SortOrder) VALUES (2, 1, 7, 1, 1)",
     )
+    # A citation with no detail fields of its own: every field it is
+    # rendered from is on the source. RootsMagic renders such a
+    # citation from the master's fields, and this importer has to do
+    # the same.
+    if citation_without_fields:
+        cursor.execute(
+            "INSERT INTO CitationTable (CitationID, OwnerType, SourceID, "
+            "CitationName) VALUES (4, 2, 1, 'Bristol 1851, p. 12')"
+        )
+        cursor.execute(
+            "INSERT INTO CitationLinkTable (LinkID, CitationID, OwnerType, "
+            "OwnerID, SortOrder) VALUES (4, 4, 2, 1, 2)"
+        )
     # A citation attached to the source and to nothing else. Gramps
     # sources cannot own citations, so the attachment cannot come
     # across.

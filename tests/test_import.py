@@ -294,9 +294,7 @@ class TestImportIntoDatabase(ImportTestCase):
             for attr in source.get_attribute_list()
         }
         self.assertEqual(attributes.get("Author"), "Bristol Parish Office")
-        self.assertEqual(
-            attributes.get("Publication"), "Bristol : City Press, 1851"
-        )
+        self.assertEqual(attributes.get("Publication"), "Bristol : City Press, 1851")
         self.assertEqual(attributes.get("Note"), "a bold remark")
 
     def test_the_citation_fields_land_in_the_tree(self):
@@ -506,9 +504,7 @@ class TestImportIntoDatabase(ImportTestCase):
         self.db.close()
         reopened = make_tree(self.db_dir)
         try:
-            source = reopened.get_source_from_handle(
-                reopened.get_source_handles()[0]
-            )
+            source = reopened.get_source_from_handle(reopened.get_source_handles()[0])
             source_attributes = {
                 str(attr.get_type()): attr.get_value()
                 for attr in source.get_attribute_list()
@@ -1030,6 +1026,124 @@ class TestCitationsGrampsCannotHold(unittest.TestCase):
         # citation. That is why the count is in the report.
         source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
         self.assertEqual(source.get_citation_list(), [])
+
+
+class TestCitationsRenderedFromTheSourceTemplate(unittest.TestCase):
+    """The citation text of a citation whose fields are on the source.
+
+    RootsMagic renders such a citation from the master's fields and
+    does not store the rendering on the citation row, so the importer
+    works it out from the source template. The result has to reach
+    the tree as a note on the citation, with RootsMagic's styling
+    still on it.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_rendered_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree",
+            citation_without_fields=True,
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def citation_by_rmid(self, rmid):
+        """The imported citation carrying a RootsMagic id."""
+        for handle in self.db.get_citation_handles():
+            citation = self.db.get_citation_from_handle(handle)
+            values = [attr.get_value() for attr in citation.get_attribute_list()]
+            if rmid in values:
+                return citation
+        return None
+
+    def notes_of(self, obj):
+        """The notes hanging off an object, as their text."""
+        return [
+            self.db.get_note_from_handle(handle).get() for handle in obj.get_note_list()
+        ]
+
+    def test_the_rendered_citation_text_is_on_the_citation(self):
+        citation = self.citation_by_rmid("Citation:4")
+        self.assertIsNotNone(citation)
+        self.assertIn(
+            "Footnote: Bristol Parish Office, Bristol : City Press, 1851",
+            self.notes_of(citation),
+        )
+
+    def test_the_rendered_citation_keeps_rootsmagics_styling(self):
+        citation = self.citation_by_rmid("Citation:4")
+        note = next(
+            self.db.get_note_from_handle(handle)
+            for handle in citation.get_note_list()
+            if self.db.get_note_from_handle(handle).get().startswith("Footnote:")
+        )
+        tags = note.get_styledtext().get_tags()
+        self.assertEqual(len(tags), 1)
+        self.assertEqual(tags[0].name, StyledTextTagType.ITALIC)
+
+    def test_the_short_footnote_is_rendered_too(self):
+        citation = self.citation_by_rmid("Citation:4")
+        self.assertIn(
+            "Short footnote: Bristol Parish Office, Bristol : City Press, 1851",
+            self.notes_of(citation),
+        )
+
+    def test_the_bibliography_is_on_the_source(self):
+        source = self.db.get_source_from_handle(self.db.get_source_handles()[0])
+        self.assertIn(
+            "Bibliography: Bristol Parish Office. Bristol : City Press, 1851.",
+            self.notes_of(source),
+        )
+
+    def test_no_citation_is_reported_as_having_no_text(self):
+        # Every citation in this tree has a template to render it
+        # with, so none of them is reported as having no text.
+        self.assertNotIn(
+            "citations with no rendered text (no source template to render them)",
+            self.info.notes,
+        )
+
+
+class TestCitationsWithNothingToRenderThem(unittest.TestCase):
+    """A citation whose source has no template to render it with.
+
+    Nothing can be worked out for such a citation, so it is counted in
+    the import report rather than quietly arriving with no text.
+    """
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="rm11_import_notemplate_")
+        self.rmtree_path = build_rmtree(
+            Path(self._dir.name) / "fixture.rmtree",
+            no_source_template=True,
+        )
+        self.db_dir = Path(self._dir.name) / "grampsdb"
+        self.db = make_tree(self.db_dir)
+        self.tree = read_tree(self.rmtree_path)
+        self.info = Rm11Importer(self.db, self.tree, User()).run()
+
+    def tearDown(self):
+        self.db.close()
+        self._dir.cleanup()
+
+    def test_the_citation_is_counted_as_having_no_rendered_text(self):
+        self.assertEqual(
+            self.info.notes[
+                "citations with no rendered text (no source template to render them)"
+            ],
+            "1",
+        )
+
+    def test_the_citation_still_comes_across(self):
+        # The citation is the researcher's work, and it comes across
+        # even where its text cannot be rendered.
+        self.assertEqual(self.db.get_number_of_citations(), 1)
 
 
 class TestReportLabels(unittest.TestCase):

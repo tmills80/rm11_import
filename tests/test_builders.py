@@ -430,6 +430,25 @@ class TestSource(BuilderTestCase):
         source = build_source(self.tree.sources[0], self.ctx)
         self.assertTrue(source.get_note_list())
 
+    def test_the_rendered_bibliography_reaches_the_source_as_a_note(self):
+        # The bibliography is the source's own entry in a report's list
+        # of sources, so it hangs off the source.
+        source = build_source(self.tree.sources[0], self.ctx)
+        content = [
+            note
+            for note in self.tree.notes
+            if (OWNER_SOURCE, 1) in note.owners and note.note_type == "Source Note"
+        ]
+        texts = [note.text for note in content]
+        self.assertIn(
+            "Bibliography: Bristol Parish Office. <i>Bristol : City Press, 1851</i>.",
+            texts,
+        )
+        handles = source.get_note_list()
+        for note in content:
+            handle = self.handles.note_handle(note.note_type, note.text)
+            self.assertIn(handle, handles)
+
     def test_the_detail_fields_become_attributes(self):
         # RootsMagic's source template asks for a set of fields, and
         # each one the researcher filled in becomes an attribute of its
@@ -527,6 +546,26 @@ class TestCitation(BuilderTestCase):
         tags = note.get_styledtext().get_tags()
         self.assertEqual(len(tags), 1)
         self.assertEqual(tags[0].name, StyledTextTagType.BOLD)
+
+    def test_the_rendered_footnote_reaches_the_citation_as_a_note(self):
+        # RootsMagic stored no footnote for this citation, so what the
+        # citation carries is the rendering worked out from the source
+        # template and the fields the citation holds.
+        citation = build_citation(self.tree.citations[0], self.ctx)
+        content = [
+            note
+            for note in self.tree.notes
+            if (OWNER_CITATION, 1) in note.owners and note.note_type == "Citation"
+        ]
+        texts = [note.text for note in content]
+        self.assertIn(
+            "Footnote: Bristol Parish Office, <i>Bristol : City Press, 1851</i> p. 295",
+            texts,
+        )
+        handles = citation.get_note_list()
+        for note in content:
+            handle = self.handles.note_handle(note.note_type, note.text)
+            self.assertIn(handle, handles)
 
     def test_a_citation_with_no_source_is_refused(self):
         from rmimport.records import CitationRecord

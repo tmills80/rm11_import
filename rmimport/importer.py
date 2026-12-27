@@ -107,6 +107,9 @@ def report_labels() -> dict[str, str]:
             "citations attached to a source (Gramps sources cannot own citations)"
         ),
         "citations_without_owner": _("citations with no owner"),
+        "citations_without_rendered_text": _(
+            "citations with no rendered text (no source template to render them)"
+        ),
         "citations_without_source": _("citations with no source to cite"),
         "conflicting_dates": _(
             "dates with two conflicting dates (only the first came across)"
